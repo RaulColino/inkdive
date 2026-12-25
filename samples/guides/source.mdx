@@ -1,0 +1,24 @@
+---
+title: Source & preservation
+custom: [keep, these, values]
+---
+
+import Example from "../Example";
+
+# Source & preservation
+
+Ordinary prose is editable visually. Custom JSX, expressions, and footnotes stay available in the source view.
+
+<Example label="Untouched custom component" />
+
+{"An expression kept as source"}
+
+An annotation belongs here.[^note]
+
+[^note]: This footnote keeps its original source.
+
+```tsx title="example.tsx" {1}
+export const Example = () => <span>Hello</span>;
+```
+
+See the [writing guide](./writing.mdx).

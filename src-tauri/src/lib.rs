@@ -1,0 +1,381 @@
+use base64::Engine;
+use notify::{RecursiveMode, Watcher};
+use serde::{Deserialize, Serialize};
+use std::{fs, path::{Component, Path, PathBuf}, sync::Mutex, time::{SystemTime, UNIX_EPOCH}};
+use tauri::{Emitter, Manager};
+
+type Result<T> = std::result::Result<T, String>;
+#[derive(Default)]
+struct Store { root: Option<PathBuf>, watcher: Option<notify::RecommendedWatcher> }
+#[derive(Default)]
+struct AppState(Mutex<Store>);
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+struct Entry { path: String, name: String, directory: bool, children: Vec<Entry> }
+#[derive(Serialize)]
+struct Workspace { root: String, name: String, entries: Vec<Entry>, recovered: bool }
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct DiskFile { path: String, content: String }
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct Patch { path: String, expected: String, content: String }
+#[derive(Serialize, Deserialize)]
+struct Journal { from: String, to: String, patches: Vec<Patch> }
+#[derive(Serialize, Deserialize)]
+struct Deleted { id: String, path: String }
+
+fn stamp() -> String { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos().to_string() }
+fn err(e: impl std::fmt::Display) -> String { e.to_string() }
+fn rel(root: &Path, path: &Path) -> String { path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/") }
+fn internal(name: &str) -> bool { name.starts_with('.') || matches!(name, "node_modules" | "target" | "dist") }
+
+fn path_in(root: &Path, path: &str, exists: bool) -> Result<PathBuf> {
+    let root = root.canonicalize().map_err(err)?;
+    let relative = Path::new(path);
+    if path.is_empty() || relative.components().any(|c| !matches!(c, Component::Normal(_))) {
+        return Err("Choose a path inside the open folder.".into());
+    }
+    if relative.components().any(|c| c.as_os_str().to_string_lossy().starts_with(".inkdive-")) {
+        return Err("This path is reserved for recovery data.".into());
+    }
+    let joined = root.join(relative);
+    let check = if exists { joined.clone() } else { joined.parent().ok_or("Invalid parent folder.")?.to_path_buf() };
+    let canonical = check.canonicalize().map_err(|e| match (e.kind(), exists) {
+        // The editor relies on this prefix to offer recovery for files removed by another program.
+        (std::io::ErrorKind::NotFound, true) => "MISSING: This item no longer exists on disk.".to_string(),
+        (std::io::ErrorKind::NotFound, false) => "The parent folder does not exist.".to_string(),
+        _ => e.to_string(),
+    })?;
+    if !canonical.starts_with(&root) { return Err("Paths outside the open folder are not accessible.".into()); }
+    // Do not follow symlinked files or directories for any mutation.
+    let mut walk = root.clone();
+    for c in relative.components() {
+        walk.push(c);
+        if let Ok(meta) = fs::symlink_metadata(&walk) {
+            if meta.file_type().is_symlink() { return Err("Symlinks are not editable in this workspace.".into()); }
+        }
+    }
+    Ok(joined)
+}
+
+/// Create the missing folders above `path`, refusing symlinks and reserved names.
+fn ensure_parent(root: &Path, path: &str) -> Result<()> {
+    let relative = Path::new(path);
+    if path.is_empty() || relative.components().any(|c| !matches!(c, Component::Normal(_)) || c.as_os_str().to_string_lossy().starts_with(".inkdive-")) {
+        return Err("Choose a path inside the open folder.".into());
+    }
+    let mut walk = root.canonicalize().map_err(err)?;
+    for part in relative.parent().into_iter().flat_map(|p| p.components()) {
+        walk.push(part);
+        match fs::symlink_metadata(&walk) {
+            Ok(meta) if meta.file_type().is_symlink() => return Err("Symlinks are not editable in this workspace.".into()),
+            Ok(meta) if !meta.is_dir() => return Err("A file is in the way of that folder.".into()),
+            Ok(_) => {}
+            Err(_) => fs::create_dir(&walk).map_err(err)?,
+        }
+    }
+    Ok(())
+}
+
+/// True when both paths name one item, as on a case-insensitive disk when only capitalization differs.
+fn same_entry(a: &Path, b: &Path) -> bool {
+    if a.to_string_lossy().to_lowercase() != b.to_string_lossy().to_lowercase() { return false; }
+    match (a.canonicalize(), b.canonicalize()) { (Ok(a), Ok(b)) => a == b, _ => false }
+}
+
+fn list(root: &Path, folder: &Path) -> Result<Vec<Entry>> {
+    let mut entries = Vec::new();
+    for child in fs::read_dir(folder).map_err(err)? {
+        let child = child.map_err(err)?;
+        let name = child.file_name().to_string_lossy().to_string();
+        let kind = child.file_type().map_err(err)?;
+        if internal(&name) || kind.is_symlink() { continue; }
+        let path = child.path();
+        entries.push(Entry { path: rel(root, &path), name, directory: kind.is_dir(),
+            children: if kind.is_dir() { list(root, &path)? } else { vec![] } });
+    }
+    entries.sort_by(|a,b| b.directory.cmp(&a.directory).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    Ok(entries)
+}
+
+fn atomic_write(path: &Path, content: &str) -> Result<()> {
+    let parent = path.parent().ok_or("Invalid file path.")?;
+    let temp = parent.join(format!(".inkdive-write-{}", stamp()));
+    use std::io::Write;
+    let result = (|| {
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(err)?;
+        file.write_all(content.as_bytes()).map_err(err)?;
+        file.sync_all().map_err(err)?;
+        if let Ok(meta) = fs::metadata(path) { fs::set_permissions(&temp, meta.permissions()).map_err(err)?; }
+        fs::rename(&temp, path).map_err(err)?;
+        Ok(())
+    })();
+    if result.is_err() { let _ = fs::remove_file(&temp); }
+    result
+}
+
+fn checked_write(root: &Path, path: &str, content: &str, expected: &str) -> Result<()> {
+    let target = path_in(root, path, true)?;
+    let disk = fs::read_to_string(&target).map_err(err)?;
+    if disk != expected { return Err("CONFLICT: This file changed on disk. Choose which version to keep.".into()); }
+    atomic_write(&target, content)
+}
+
+fn recover(root: &Path) -> Result<bool> {
+    let journal_path = root.join(".inkdive-journal.json");
+    if !journal_path.exists() { return Ok(false); }
+    let journal: Journal = serde_json::from_str(&fs::read_to_string(&journal_path).map_err(err)?).map_err(err)?;
+    let from = path_in(root, &journal.from, false)?;
+    let to = path_in(root, &journal.to, false)?;
+    // Validate all contents before restoring anything.
+    for patch in &journal.patches {
+        let candidate = if !from.exists() && to.exists() && (patch.path == journal.from || patch.path.starts_with(&(journal.from.clone()+"/"))) {
+            journal.to.clone() + &patch.path[journal.from.len()..]
+        } else { patch.path.clone() };
+        let path = path_in(root, &candidate, true)?;
+        let current = fs::read_to_string(path).map_err(err)?;
+        if current != patch.content && current != patch.expected {
+            return Err("An interrupted move needs review: a recovered file also changed externally. Recovery data is in .inkdive-journal.json.".into());
+        }
+    }
+    if (!from.exists() && to.exists()) || same_entry(&from, &to) { fs::rename(&to, &from).map_err(err)?; }
+    else if from.exists() && to.exists() { return Err("An interrupted move has two destination paths. Review .inkdive-journal.json before continuing.".into()); }
+    for patch in &journal.patches { atomic_write(&path_in(root, &patch.path, true)?, &patch.expected)?; }
+    fs::remove_file(journal_path).map_err(err)?;
+    Ok(true)
+}
+
+fn move_transaction(root: &Path, from: &str, to: &str, patches: &[Patch]) -> Result<()> {
+    let source = path_in(root, from, true)?;
+    let destination = path_in(root, to, false)?;
+    if destination.exists() && !same_entry(&source, &destination) { return Err("A file or folder already exists at that path.".into()); }
+    if destination.starts_with(&source) { return Err("A folder cannot be moved inside itself.".into()); }
+    for patch in patches {
+        let current = fs::read_to_string(path_in(root, &patch.path, true)?).map_err(err)?;
+        if current != patch.expected { return Err(format!("CONFLICT: {} changed while preparing this move.", patch.path)); }
+    }
+    let journal = Journal { from: from.into(), to: to.into(), patches: patches.to_vec() };
+    atomic_write(&root.join(".inkdive-journal.json"), &serde_json::to_string(&journal).map_err(err)?)?;
+    let result = (|| {
+        for patch in patches { atomic_write(&path_in(root, &patch.path, true)?, &patch.content)?; }
+        fs::rename(&source, &destination).map_err(err)?;
+        fs::remove_file(root.join(".inkdive-journal.json")).map_err(err)?;
+        Ok(())
+    })();
+    if let Err(failure) = result {
+        return match recover(root) { Ok(_) => Err(failure), Err(recovery) => Err(format!("{failure}\n{recovery}")) };
+    }
+    Ok(())
+}
+
+fn active(store: &Store) -> Result<PathBuf> { store.root.clone().ok_or("Open a folder first.".into()) }
+fn recovery_dir(root: &Path) -> Result<PathBuf> {
+    let path=root.join(".inkdive-trash");
+    if let Ok(meta)=fs::symlink_metadata(&path) {
+        if meta.file_type().is_symlink() || !meta.is_dir() { return Err("The recovery path must be a regular folder inside this workspace.".into()); }
+    } else { fs::create_dir(&path).map_err(err)?; }
+    if !path.canonicalize().map_err(err)?.starts_with(root.canonicalize().map_err(err)?) { return Err("Recovery path is outside this workspace.".into()); }
+    Ok(path)
+}
+
+#[tauri::command]
+fn open_workspace(root: String, app: tauri::AppHandle, state: tauri::State<AppState>) -> Result<Workspace> {
+    let root = PathBuf::from(root).canonicalize().map_err(err)?;
+    if !root.is_dir() { return Err("Choose a folder.".into()); }
+    let recovered = recover(&root)?;
+    let entries = list(&root, &root)?;
+    let watched_root = root.clone();
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if let Ok(event) = event {
+            let paths: Vec<String> = event.paths.iter().filter_map(|path| {
+                let relative = rel(&watched_root, path);
+                if relative.split('/').any(internal) { None } else { Some(relative) }
+            }).collect();
+            if !paths.is_empty() { let _ = app.emit("workspace-changed", paths); }
+        }
+    }).map_err(err)?;
+    watcher.watch(&root, RecursiveMode::Recursive).map_err(err)?;
+    let mut store = state.0.lock().map_err(err)?;
+    store.watcher = Some(watcher);
+    store.root = Some(root.clone());
+    Ok(Workspace { name: root.file_name().unwrap_or_default().to_string_lossy().into(), root: root.to_string_lossy().into(), entries, recovered })
+}
+
+#[tauri::command]
+fn list_workspace(state: tauri::State<AppState>) -> Result<Vec<Entry>> {
+    let store = state.0.lock().map_err(err)?; let root = active(&store)?; list(&root, &root)
+}
+#[tauri::command]
+fn read_file(path: String, state: tauri::State<AppState>) -> Result<DiskFile> {
+    let store = state.0.lock().map_err(err)?; let root = active(&store)?;
+    let file = path_in(&root, &path, true)?;
+    if fs::metadata(&file).map_err(err)?.len() > 5_000_000 { return Err("This file is larger than the editor's 5 MB text limit.".into()); }
+    Ok(DiskFile { path, content: fs::read_to_string(file).map_err(err)? })
+}
+#[tauri::command]
+fn write_file(path: String, content: String, expected: String, state: tauri::State<AppState>) -> Result<()> {
+    let store = state.0.lock().map_err(err)?; checked_write(&active(&store)?, &path, &content, &expected)
+}
+#[tauri::command]
+fn create_entry(path: String, directory: bool, content: String, state: tauri::State<AppState>) -> Result<()> {
+    let store = state.0.lock().map_err(err)?; let root = active(&store)?;
+    ensure_parent(&root, &path)?;
+    let target = path_in(&root, &path, false)?;
+    if target.exists() { return Err("A file or folder already exists at that path.".into()); }
+    if directory { fs::create_dir(target).map_err(err) } else {
+        use std::io::Write;
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(target).map_err(err)?;
+        file.write_all(content.as_bytes()).map_err(err)
+    }
+}
+#[tauri::command]
+fn move_entry(from: String, to: String, patches: Vec<Patch>, state: tauri::State<AppState>) -> Result<()> {
+    let store = state.0.lock().map_err(err)?; move_transaction(&active(&store)?, &from, &to, &patches)
+}
+#[tauri::command]
+fn delete_entry(path: String, state: tauri::State<AppState>) -> Result<Deleted> {
+    let store = state.0.lock().map_err(err)?; let root = active(&store)?;
+    let target = path_in(&root, &path, true)?;
+    let trash = recovery_dir(&root)?;
+    let id = stamp();
+    let deleted = Deleted { id: id.clone(), path };
+    atomic_write(&trash.join(format!("{id}.json")), &serde_json::to_string(&deleted).map_err(err)?)?;
+    fs::rename(target, trash.join(&id)).map_err(err)?;
+    Ok(deleted)
+}
+#[tauri::command]
+fn restore_entry(id: String, state: tauri::State<AppState>) -> Result<String> {
+    if !id.chars().all(|c| c.is_ascii_digit()) { return Err("Invalid recovery entry.".into()); }
+    let store = state.0.lock().map_err(err)?; let root = active(&store)?;
+    let trash = recovery_dir(&root)?;
+    let deleted: Deleted = serde_json::from_str(&fs::read_to_string(trash.join(format!("{id}.json"))).map_err(err)?).map_err(err)?;
+    let target = path_in(&root, &deleted.path, false)?;
+    if target.exists() { return Err("The original path is already occupied. Rename it before restoring.".into()); }
+    fs::rename(trash.join(&id), target).map_err(err)?;
+    fs::remove_file(trash.join(format!("{id}.json"))).map_err(err)?;
+    Ok(deleted.path)
+}
+fn collect_text(root: &Path, entries: &[Entry], files: &mut Vec<DiskFile>) -> Result<()> {
+    for entry in entries {
+        if entry.directory { collect_text(root, &entry.children, files)?; }
+        else if ["md", "mdx", "json", "js", "jsx", "ts", "tsx", "mjs"].contains(&Path::new(&entry.path).extension().unwrap_or_default().to_str().unwrap_or("")) {
+            let path = path_in(root, &entry.path, true)?;
+            if fs::metadata(&path).map_err(err)?.len() <= 5_000_000 {
+                // One file in another encoding must not block every move in the project.
+                if let Ok(content) = String::from_utf8(fs::read(path).map_err(err)?) { files.push(DiskFile { path: entry.path.clone(), content }); }
+            }
+        }
+    }
+    Ok(())
+}
+#[tauri::command]
+fn read_workspace_text(state: tauri::State<AppState>) -> Result<Vec<DiskFile>> {
+    let store = state.0.lock().map_err(err)?; let root = active(&store)?;
+    let mut files = vec![]; collect_text(&root, &list(&root, &root)?, &mut files)?; Ok(files)
+}
+#[tauri::command]
+fn image_data(path: String, state: tauri::State<AppState>) -> Result<String> {
+    let store = state.0.lock().map_err(err)?; let root = active(&store)?;
+    let target = path_in(&root, &path, true)?;
+    let mime = match target.extension().and_then(|e| e.to_str()).unwrap_or("") {
+        "svg" => "image/svg+xml", "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", _ => return Err("Unsupported image format.".into())
+    };
+    if fs::metadata(&target).map_err(err)?.len() > 10_000_000 { return Err("Image is too large.".into()); }
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(fs::read(target).map_err(err)?)))
+}
+#[tauri::command]
+fn sample_path(app: tauri::AppHandle) -> Result<String> {
+    let bundled = app.path().resource_dir().map_err(err)?.join("samples");
+    if bundled.exists() {
+        // Copy bundled samples to a writable per-user folder on first use.
+        let target = app.path().app_data_dir().map_err(err)?.join("Sample documentation");
+        if !target.exists() { copy_dir(&bundled, &target).map_err(err)?; }
+        return Ok(target.to_string_lossy().into());
+    }
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../samples");
+    if dev.exists() { return Ok(dev.canonicalize().map_err(err)?.to_string_lossy().into()); }
+    Err("Sample files were not included in this build.".into())
+}
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for e in fs::read_dir(from)? {
+        let e = e?;
+        if e.file_type()?.is_dir() { copy_dir(&e.path(), &to.join(e.file_name()))?; }
+        else { fs::copy(e.path(), to.join(e.file_name()))?; }
+    }
+    Ok(())
+}
+
+pub fn run() {
+    tauri::Builder::default().manage(AppState::default())
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![open_workspace, list_workspace, read_file, write_file, create_entry, move_entry, delete_entry, restore_entry, read_workspace_text, image_data, sample_path])
+        .run(tauri::generate_context!()).expect("Inkdive could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn rejects_traversal_and_outside_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(path_in(dir.path(), "../secret", false).is_err());
+        assert!(path_in(dir.path(), "/etc/passwd", true).is_err());
+        #[cfg(unix)] { std::os::unix::fs::symlink("/tmp", dir.path().join("escape")).unwrap(); assert!(path_in(dir.path(), "escape/file", false).is_err()); }
+    }
+    #[test] fn refuses_stale_writes() {
+        let dir = tempfile::tempdir().unwrap(); fs::write(dir.path().join("a.mdx"), "disk").unwrap();
+        assert!(checked_write(dir.path(), "a.mdx", "mine", "old").is_err());
+        assert_eq!(fs::read_to_string(dir.path().join("a.mdx")).unwrap(), "disk");
+        checked_write(dir.path(), "a.mdx", "mine", "disk").unwrap();
+    }
+    #[test] fn moves_with_reference_patches_and_rejects_stale_plans() {
+        let dir = tempfile::tempdir().unwrap(); fs::write(dir.path().join("a.mdx"), "hello").unwrap(); fs::write(dir.path().join("index.mdx"), "[a](a.mdx)").unwrap();
+        let patches = vec![Patch { path: "index.mdx".into(), expected: "[a](a.mdx)".into(), content: "[a](b.mdx)".into() }];
+        move_transaction(dir.path(), "a.mdx", "b.mdx", &patches).unwrap();
+        assert!(dir.path().join("b.mdx").exists());
+        assert_eq!(fs::read_to_string(dir.path().join("index.mdx")).unwrap(), "[a](b.mdx)");
+        assert!(move_transaction(dir.path(), "b.mdx", "c.mdx", &patches).is_err());
+        assert!(dir.path().join("b.mdx").exists());
+    }
+    #[test] fn recovers_interrupted_move_without_losing_source() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("b.mdx"), "new").unwrap();
+        let journal = Journal { from:"a.mdx".into(), to:"b.mdx".into(), patches:vec![Patch{path:"a.mdx".into(),expected:"old".into(),content:"new".into()}] };
+        fs::write(dir.path().join(".inkdive-journal.json"), serde_json::to_string(&journal).unwrap()).unwrap();
+        assert!(recover(dir.path()).unwrap());
+        assert_eq!(fs::read_to_string(dir.path().join("a.mdx")).unwrap(), "old");
+        assert!(!dir.path().join("b.mdx").exists());
+    }
+    #[test] fn reports_missing_files_and_creates_parent_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(checked_write(dir.path(), "gone.mdx", "mine", "old").unwrap_err().starts_with("MISSING"));
+        ensure_parent(dir.path(), "a/b/page.mdx").unwrap();
+        assert!(dir.path().join("a/b").is_dir());
+        assert!(ensure_parent(dir.path(), "../outside/page.mdx").is_err());
+        assert!(ensure_parent(dir.path(), ".inkdive-trash/page.mdx").is_err());
+        fs::write(dir.path().join("file"), "x").unwrap();
+        assert!(ensure_parent(dir.path(), "file/page.mdx").is_err());
+        #[cfg(unix)] { std::os::unix::fs::symlink("/tmp", dir.path().join("escape")).unwrap(); assert!(ensure_parent(dir.path(), "escape/new/page.mdx").is_err()); }
+    }
+    #[test] fn renames_when_only_capitalization_changes() {
+        let dir = tempfile::tempdir().unwrap(); fs::write(dir.path().join("Guide.mdx"), "hello").unwrap();
+        move_transaction(dir.path(), "Guide.mdx", "guide.mdx", &[]).unwrap();
+        let names: Vec<String> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into()).collect();
+        assert_eq!(names, vec!["guide.mdx"]);
+    }
+    #[test] fn move_never_replaces_another_file() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.mdx"), "a").unwrap(); fs::write(dir.path().join("b.mdx"), "b").unwrap();
+        assert!(move_transaction(dir.path(), "a.mdx", "b.mdx", &[]).is_err());
+        assert_eq!(fs::read_to_string(dir.path().join("b.mdx")).unwrap(), "b");
+    }
+    #[test] fn files_in_other_encodings_do_not_block_moves() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("latin.md"), [0x63, 0xe9]).unwrap(); fs::write(dir.path().join("ok.md"), "ok").unwrap();
+        let mut files = vec![]; collect_text(dir.path(), &list(dir.path(), dir.path()).unwrap(), &mut files).unwrap();
+        assert_eq!(files.len(), 1);
+    }
+    #[test] fn recovery_cannot_escape_through_a_symlink() {
+        let dir=tempfile::tempdir().unwrap();
+        #[cfg(unix)] { std::os::unix::fs::symlink("/tmp",dir.path().join(".inkdive-trash")).unwrap(); assert!(recovery_dir(dir.path()).is_err()); }
+    }
+}

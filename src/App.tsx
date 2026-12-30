@@ -2,13 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { BookOpen, PanelLeft, Plus, Search, FolderOpen, FileText, ChevronDown, ChevronRight, Ellipsis, X, Pencil, Code2, Check, LoaderCircle, AlertCircle, FolderPlus, FilePlus2, ArrowUpRight, Move, Trash2, RotateCcw, Folder, Command, ArrowLeft, MoreHorizontal, Settings2 } from 'lucide-react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { DocumentEditor } from './components/DocumentEditor';
+import { DocumentEditor, defaultEngine } from 'inkdive/app';
 import { EditorSettings } from './components/EditorSettings';
+import { Mark } from './components/Mark';
 import { HANDLE_SETTINGS_KEY, readHandleVisibility, toggleHandleVisibility } from './lib/handle-settings';
-import { bridge, flatten, native } from './lib/bridge';
-import { basename, movedPath, parent, planMove } from './lib/references';
-import { titleFromSource } from './lib/mdx';
+import { bridge, drawio, flatten, native } from './lib/bridge';
+import { basename, movedPath, normalize, parent, planMove } from './lib/references';
+import { titleFromSource } from './lib/title';
 import { draftPaths, readDraft, readStored, removeDraft, syncDrafts, writeStored } from './lib/drafts';
+import type { HandleVisibility } from 'inkdive/app';
 import type { DocumentTab, Entry, MovePlan, Workspace } from './types';
 
 type Dialog = { kind:'create'|'folder'|'move'|'delete'; path:string; value:string; plan?:MovePlan; error?:string };
@@ -21,6 +23,18 @@ const unsaved=(tab:DocumentTab)=>tab.source!==tab.saved;
 const commandKey=(e:KeyboardEvent)=>/Mac|iP/.test(navigator.platform)?e.metaKey:e.ctrlKey;
 const editable=(path:string)=>/\.(mdx?|json|[jt]sx?|mjs|css|svg|txt|ya?ml)$/.test(path);
 const mdx=(path:string)=>/\.mdx?$/.test(path);
+/** Image paths are relative to the page, or to the project when they start with a slash. */
+async function loadImage(page:string,src:string) {
+  let decoded=src;try{decoded=decodeURIComponent(src);}catch{/* Use the path as written. */}
+  const path=normalize((decoded.startsWith('/')?'':parent(page)+'/')+decoded);
+  if(!path)throw new Error('Image not found.');
+  // Next.js serves files in public/ from the site root.
+  return bridge.image(path).catch(error=>{if(src.startsWith('/'))return bridge.image('public/'+path);throw error;});
+}
+function Pane({tab,active,handleVisibility,onChange,onMode}:{tab:DocumentTab;active:boolean;handleVisibility:HandleVisibility;onChange:(source:string)=>void;onMode:(mode:DocumentTab['mode'])=>void}) {
+  const {path}=tab,load=useCallback((src:string)=>loadImage(path,src),[path]);
+  return <div className="document-pane" hidden={!active}><DocumentEditor document={tab} engine={defaultEngine} active={active} theme="dark" handleVisibility={handleVisibility} loadImage={load} drawio={drawio} onChange={onChange} onMode={onMode}/></div>;
+}
 function IconButton({label,children,onClick,className=''}:{label:string;children:ReactNode;onClick:()=>void;className?:string}) {
   return <button type="button" className={'icon-button '+className} title={label} aria-label={label} onClick={onClick}>{children}</button>;
 }
@@ -275,7 +289,7 @@ export default function App() {
   const all=flatten(entries),results=all.filter(e=>!e.directory&&editable(e.path)&&e.path.toLowerCase().includes(query.toLowerCase()));
   return <div className={'app'+(native?' native':'')+(sidebar?'':' sidebar-hidden')}>
     <aside className="sidebar">
-      <div className="brand" data-tauri-drag-region><BookOpen size={19}/><span>Inkdive</span><span className="brand-dot"/></div>
+      <div className="brand" data-tauri-drag-region="deep"><Mark size={20}/><span>Inkdive</span><span className="brand-dot"/></div>
       <nav className="workspace-actions">
         <button onClick={()=>startCreate()}><Plus size={19}/>New page<span className="shortcut">⌘ N</span></button>
         <button onClick={()=>{setSearch(true);setQuery('');}}><Search size={18}/>Search<span className="shortcut">⌘ K</span></button>
@@ -289,11 +303,11 @@ export default function App() {
       <footer className="sidebar-footer"><div className="workspace-avatar"><BookOpen size={16}/></div><div><strong>{workspace?.name||'Your workspace'}</strong><span><span className="status-dot"/>Local files</span></div><IconButton label="Editor settings" onClick={openSettings}><Settings2 size={16}/></IconButton><IconButton label="Workspace options" onClick={()=>setContext({entry:{path:'',name:'Workspace',directory:true},x:16,y:window.innerHeight-214})}><MoreHorizontal size={17}/></IconButton></footer>
     </aside>
     <main className="workspace">
-      <div className="tab-strip" data-tauri-drag-region>
+      <div className="tab-strip" data-tauri-drag-region="deep">
         {!sidebar&&<IconButton label="Show sidebar" onClick={()=>setSidebar(true)}><PanelLeft size={17}/></IconButton>}
         <div className="document-tabs" role="tablist" aria-label="Open documents">{tabs.map(tab=><div key={tab.path} className={'document-tab'+(active===tab.path?' active':'')}><button role="tab" aria-selected={active===tab.path} onClick={()=>setActive(tab.path)}><FileText size={14}/><span>{mdx(tab.path)?titleFromSource(tab.source,basename(tab.path)):basename(tab.path)}</span>{tab.source!==tab.saved&&<span className="unsaved-dot"/>}</button><button className="close-tab" aria-label={'Close '+basename(tab.path)} onClick={()=>void closeTab(tab.path)}><X size={12}/></button></div>)}</div>
         <IconButton label="New document" onClick={()=>startCreate()}><Plus size={18}/></IconButton>
-        <div className="titlebar-space" data-tauri-drag-region/>
+        <div className="titlebar-space"/>
         <span className="local-label"><span className="status-dot"/>On your Mac</span>
       </div>
       <header className="document-topbar">
@@ -303,7 +317,7 @@ export default function App() {
       {current?.status==='conflict'&&<div className="conflict-banner"><AlertCircle size={16}/><span>This file changed on disk. Your edits are safe.</span><button onClick={()=>resolveConflict(false)}>Use disk version</button><button onClick={()=>resolveConflict(true)}>Keep my edits</button></div>}
       {current?.status==='missing'&&<div className="conflict-banner"><AlertCircle size={16}/><span>This page was deleted or moved outside Inkdive. Its text is still here.</span><button onClick={()=>discardMissing(current.path)}>{unsaved(current)?'Discard edits':'Close page'}</button><button onClick={()=>void saveMissing(current)}>Save it again</button></div>}
       {current?.status==='error'&&<div className="conflict-banner error"><AlertCircle size={16}/><span>{current.error}</span><button onClick={()=>void saveDoc(current.path)}>Retry save</button></div>}
-      <div className="editor-scroll">{tabs.map(tab=><div className="document-pane" key={tab.path} hidden={tab.path!==active}><DocumentEditor document={tab} active={tab.path===active} handleVisibility={handleVisibility} onChange={source=>patch(tab.path,t=>({...t,source,status:t.status==='conflict'||t.status==='missing'?t.status:source===t.saved?'saved':'modified',error:undefined}))} onMode={mode=>patch(tab.path,t=>({...t,mode}))}/></div>)}
+      <div className="editor-scroll">{tabs.map(tab=><Pane key={tab.path} tab={tab} active={tab.path===active} handleVisibility={handleVisibility} onChange={source=>patch(tab.path,t=>({...t,source,status:t.status==='conflict'||t.status==='missing'?t.status:source===t.saved?'saved':'modified',error:undefined}))} onMode={mode=>patch(tab.path,t=>({...t,mode}))}/>)}
       {!current&&<div className="empty-workspace"><BookOpen size={34} strokeWidth={1}/><h1>A little room to write.</h1><p>Open a page from your sidebar, or start with a new one.</p><button className="primary-button" onClick={()=>startCreate()}><Plus size={16}/>New page</button><button className="quiet-button" onClick={()=>void chooseFolder()}>Open a folder <ArrowUpRight size={14}/></button></div>}
       </div>
     </main>

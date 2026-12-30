@@ -12,7 +12,8 @@ function add(directory,name,version,license='') {
 }
 const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
 for(const [directory,pkg] of Object.entries(lock.packages)) {
-  if(!directory||pkg.dev||pkg.devOptional)continue;
+  // Packages of this repository are linked, and are not third-party.
+  if(!directory.startsWith('node_modules/')||pkg.link||pkg.dev||pkg.devOptional)continue;
   const manifest=path.join(directory,'package.json');if(!fs.existsSync(manifest))continue;
   const p=JSON.parse(fs.readFileSync(manifest,'utf8'));add(directory,p.name,p.version,typeof p.license==='string'?p.license:'See package metadata');
 }
@@ -30,4 +31,5 @@ if(fs.existsSync(registry)&&fs.existsSync('src-tauri/Cargo.lock')){
     }
   }
 }
-fs.writeFileSync('THIRD_PARTY_NOTICES.md',notices.join('\n'));
+if(fs.existsSync('src-tauri/drawio/LICENSE'))notices.push('\n## draw.io\n\nThe diagram editor, from https://github.com/jgraph/drawio. Inkdive is a separate project and has no affiliation with draw.io.\n\n'+fs.readFileSync('src-tauri/drawio/LICENSE','utf8'));
+fs.writeFileSync('THIRD_PARTY_NOTICES.md',notices.join('\n').replace(/[ \t]+$/gm,''));

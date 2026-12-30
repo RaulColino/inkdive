@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
+import { readFile } from 'node:fs/promises';
 import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { button, click, editorOf, render, typeAt, wait } from './test/dom';
+import { button, click, editorOf, render, typeAt, wait } from '../packages/inkdive/src/test/dom';
 
 const disk = vi.hoisted(() => ({ files: {} as Record<string, string>, unavailable: [] as string[], changed: () => {} }));
 // A disk with the same rules and error text as src-tauri/src/lib.rs, underneath the real bridge.
@@ -162,4 +163,9 @@ it('says when the last project is unavailable, remembers it, and can retry', asy
   await click(button(host.querySelector('.toast')!, 'Try again'));
   expect(host.querySelector('.toast')).toBeNull();
   expect(host.querySelector('.sidebar-footer')?.textContent).toContain('docs');
+});
+
+it('may move its window, which the title bar needs',async()=>{
+  const {permissions}=JSON.parse(await readFile('src-tauri/capabilities/default.json','utf8'));
+  expect(permissions).toContain('core:window:allow-start-dragging');
 });

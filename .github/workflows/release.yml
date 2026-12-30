@@ -60,6 +60,7 @@ jobs:
           test "$(lipo -archs /tmp/inkdive/Inkdive.app/Contents/MacOS/inkdive | tr ' ' '\n' | sort | xargs)" = "arm64 x86_64"
           test -L /tmp/inkdive/Applications
           test -f /tmp/inkdive/Inkdive.app/Contents/Resources/samples/index.mdx
+          test -f /tmp/inkdive/Inkdive.app/Contents/Resources/drawio/index.html
           grep -q '^## tauri@' /tmp/inkdive/Inkdive.app/Contents/Resources/THIRD_PARTY_NOTICES.md
           hdiutil detach /tmp/inkdive
           shasum -a 256 Inkdive.dmg | tee Inkdive.dmg.sha256

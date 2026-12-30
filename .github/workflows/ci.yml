@@ -16,6 +16,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # The app does not compile without the draw.io files.
+      - run: node scripts/drawio.mjs
       - run: npx tsc -b && npx vite build
+      - run: npm run build:package
       - run: cargo test --lib --locked
         working-directory: src-tauri

@@ -1,15 +1,9 @@
-export interface HandleVisibility {
-  hover: boolean;
-  options: boolean;
-  focused: boolean;
-}
+import { DEFAULT_HANDLE_VISIBILITY } from 'inkdive/app';
+import type { HandleVisibility } from 'inkdive/app';
 
+export { DEFAULT_HANDLE_VISIBILITY };
+export type { HandleVisibility };
 export const HANDLE_SETTINGS_KEY = 'inkdive.handleVisibility';
-export const DEFAULT_HANDLE_VISIBILITY: HandleVisibility = {
-  hover: true,
-  options: true,
-  focused: false,
-};
 
 export function normalizeHandleVisibility(value: unknown): HandleVisibility {
   if (!value || typeof value !== 'object') return { ...DEFAULT_HANDLE_VISIBILITY };

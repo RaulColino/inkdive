@@ -2,7 +2,7 @@ use base64::Engine;
 use notify::{RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::{Component, Path, PathBuf}, sync::Mutex, time::{SystemTime, UNIX_EPOCH}};
-use tauri::{Emitter, Manager};
+use tauri::{http, Emitter, Manager};
 
 type Result<T> = std::result::Result<T, String>;
 #[derive(Default)]
@@ -185,7 +185,8 @@ fn open_workspace(root: String, app: tauri::AppHandle, state: tauri::State<AppSt
     let entries = list(&root, &root)?;
     let watched_root = root.clone();
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        if let Ok(event) = event {
+        // Some systems also report when a file is read.
+        if let Some(event) = event.ok().filter(|event| !event.kind.is_access()) {
             let paths: Vec<String> = event.paths.iter().filter_map(|path| {
                 let relative = rel(&watched_root, path);
                 if relative.split('/').any(internal) { None } else { Some(relative) }
@@ -295,6 +296,20 @@ fn sample_path(app: tauri::AppHandle) -> Result<String> {
     if dev.exists() { return Ok(dev.canonicalize().map_err(err)?.to_string_lossy().into()); }
     Err("Sample files were not included in this build.".into())
 }
+/// The bundled draw.io editor runs at drawio://localhost, apart from the app. It may only load its own files.
+const DRAWIO_POLICY: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'self'";
+fn drawio_file(folder: &Path, path: &str) -> http::Response<Vec<u8>> {
+    // A few icon names have spaces, which arrive encoded.
+    let path = path.trim_start_matches('/').replace("%20", " ");
+    let relative = Path::new(&path);
+    let content = if relative.components().all(|c| matches!(c, Component::Normal(_))) { fs::read(folder.join(relative)).ok() } else { None };
+    let kind = match relative.extension().and_then(|e| e.to_str()).unwrap_or_default() {
+        "html" => "text/html", "js" => "text/javascript", "css" => "text/css", "txt" => "text/plain; charset=utf-8", "json" => "application/json",
+        "svg" => "image/svg+xml", "png" => "image/png", "gif" => "image/gif", "jpg" => "image/jpeg", "ico" => "image/x-icon", "ttf" => "font/ttf", "xml" => "text/xml", _ => "application/octet-stream",
+    };
+    let response = http::Response::builder().header("Content-Type", kind).header("Content-Security-Policy", DRAWIO_POLICY);
+    match content { Some(body) => response.body(body), None => response.status(404).body(Vec::new()) }.unwrap_or_default()
+}
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for e in fs::read_dir(from)? {
@@ -308,6 +323,10 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 pub fn run() {
     tauri::Builder::default().manage(AppState::default())
         .plugin(tauri_plugin_dialog::init())
+        .register_uri_scheme_protocol("drawio", |context, request| {
+            let folder = context.app_handle().path().resource_dir().map(|folder| folder.join("drawio")).unwrap_or_default();
+            drawio_file(&folder, request.uri().path())
+        })
         .invoke_handler(tauri::generate_handler![open_workspace, list_workspace, read_file, write_file, create_entry, move_entry, delete_entry, restore_entry, read_workspace_text, image_data, sample_path])
         .run(tauri::generate_context!()).expect("Inkdive could not start");
 }
@@ -320,6 +339,16 @@ mod tests {
         assert!(path_in(dir.path(), "../secret", false).is_err());
         assert!(path_in(dir.path(), "/etc/passwd", true).is_err());
         #[cfg(unix)] { std::os::unix::fs::symlink("/tmp", dir.path().join("escape")).unwrap(); assert!(path_in(dir.path(), "escape/file", false).is_err()); }
+    }
+    #[test] fn serves_only_drawio_files() {
+        let dir = tempfile::tempdir().unwrap(); fs::write(dir.path().join("secret.txt"), "secret").unwrap();
+        let folder = dir.path().join("drawio"); fs::create_dir_all(folder.join("js")).unwrap(); fs::write(folder.join("js/main.js"), "run()").unwrap(); fs::write(folder.join("a b.svg"), "").unwrap();
+        assert_eq!(drawio_file(&folder, "/a%20b.svg").status().as_u16(), 200);
+        let found = drawio_file(&folder, "/js/main.js");
+        assert_eq!((found.status().as_u16(), found.body().as_slice()), (200, b"run()".as_slice()));
+        assert_eq!(found.headers()["content-type"], "text/javascript");
+        assert!(found.headers()["content-security-policy"].to_str().unwrap().contains("connect-src 'self'"));
+        for path in ["/../secret.txt", "/js/../../secret.txt", "/js", "/", "/missing.js"] { assert_eq!(drawio_file(&folder, path).status().as_u16(), 404, "{path}"); }
     }
     #[test] fn refuses_stale_writes() {
         let dir = tempfile::tempdir().unwrap(); fs::write(dir.path().join("a.mdx"), "disk").unwrap();

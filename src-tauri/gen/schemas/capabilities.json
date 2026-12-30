@@ -1,1 +1,1 @@
-{"main":{"identifier":"main","description":"Native dialogs and window lifecycle for the local editor.","local":true,"windows":["main"],"permissions":["core:default","dialog:allow-open","core:window:allow-close","core:window:allow-destroy","core:window:allow-set-title"]}}
+{"main":{"identifier":"main","description":"Native dialogs and window lifecycle for the local editor.","local":true,"windows":["main"],"permissions":["core:default","dialog:allow-open","core:window:allow-close","core:window:allow-destroy","core:window:allow-set-title","core:window:allow-start-dragging"]}}

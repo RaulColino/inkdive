@@ -1,0 +1,56 @@
+import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { NodeViewWrapper } from '@tiptap/react';
+import type { NodeViewProps } from '@tiptap/react';
+import type { Editor } from '@tiptap/core';
+import type { Node } from '@tiptap/pm/model';
+import { FileCode2, PenLine, TriangleAlert, Workflow } from 'lucide-react';
+import type { Theme } from '../editor/layer';
+import { ViewContext } from '../editor/view-context';
+import { DiagramEditor } from './DiagramEditor';
+import { drawPreview } from './preview';
+import type { Picture } from './preview';
+import { describe, widthOf } from './xml';
+
+/** Diagrams that were just inserted, and open for editing as soon as they appear. */
+const inserted = new WeakSet<Node>();
+export function insertDiagram(editor: Editor) {
+  const node = editor.schema.nodes.drawio.create();
+  inserted.add(node);
+  editor.view.dispatch(editor.state.tr.replaceSelectionWith(node).scrollIntoView());
+}
+
+const light = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-color-scheme: light)') : undefined;
+const watchSystem = (changed: () => void) => { light?.addEventListener('change', changed); return () => light?.removeEventListener('change', changed); };
+function useDark(theme: Theme) {
+  const systemIsLight = useSyncExternalStore(watchSystem, () => !!light?.matches);
+  return theme === 'auto' ? !systemIsLight : theme === 'dark';
+}
+
+export function DiagramBlock({ node, selected, updateAttributes }: NodeViewProps) {
+  const { drawio, source, theme } = useContext(ViewContext), dark = useDark(theme);
+  const value = String(node.attrs.value), empty = !value.trim();
+  const [editing, setEditing] = useState(() => !!drawio && inserted.has(node));
+  const [picture, setPicture] = useState<Picture>(), [error, setError] = useState('');
+  const alt = useMemo(() => describe(value), [value]);
+  useEffect(() => { inserted.delete(node); }, []);
+  useEffect(() => {
+    // While draw.io is open on top, the picture can wait.
+    if (!drawio || empty || editing) return;
+    let active = true;
+    setError('');
+    drawPreview(drawio, value, dark).then(result => { if (active) setPicture(result); }, problem => { if (active) { setPicture(undefined); setError(problem.message); } });
+    return () => { active = false; };
+  }, [drawio, value, dark, editing, empty]);
+
+  const edit = drawio && <button type="button" className="ink-diagram-edit" onClick={() => setEditing(true)}><PenLine size={13}/>Edit diagram</button>;
+  return <NodeViewWrapper className={'ink-diagram' + (selected ? ' ink-selected' : '')} contentEditable={false} onDoubleClick={() => { if (drawio && !editing) setEditing(true); }}>
+    {drawio && picture && !empty && !error
+      ? <><img src={picture.src} alt={alt} width={widthOf(node.attrs.meta) || Math.ceil(picture.width)} draggable={false}/>{edit}</>
+      : <div className="ink-diagram-empty">
+        {error ? <TriangleAlert size={16}/> : <Workflow size={16}/>}
+        <span role={error ? 'alert' : undefined}>{error || (empty ? 'Empty diagram' : drawio ? 'Drawing the diagram…' : 'draw.io diagram')}</span>
+        {edit}<button type="button" className="ink-diagram-source" onClick={source}><FileCode2 size={13}/>Edit source</button>
+      </div>}
+    {editing && drawio && <DiagramEditor address={drawio} dark={dark} theme={theme} value={value} onChange={next => updateAttributes({ value: next })} onClose={() => setEditing(false)}/>}
+  </NodeViewWrapper>;
+}

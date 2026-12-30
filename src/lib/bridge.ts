@@ -5,6 +5,8 @@ import type { DiskFile, Entry, TextPatch, Workspace } from '../types';
 import { movedPath, parent } from './references';
 
 export const native = isTauri();
+/** The app serves draw.io from an address of its own, so that it cannot reach the app or its files. */
+export const drawio = native ? 'drawio://localhost/index.html' : '/drawio/index.html';
 const rawSamples = import.meta.glob('../../samples/**/*', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const initialSamples = Object.fromEntries(Object.entries(rawSamples).map(([p,c]) => [p.replace('../../samples/', ''), c]));
 let demo: Record<string,string> = JSON.parse(localStorage.getItem('inkdive.demo') || 'null') || initialSamples;

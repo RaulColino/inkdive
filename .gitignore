@@ -1,6 +1,7 @@
 node_modules/
 dist/
 src-tauri/target/
+src-tauri/drawio/
 .DS_Store
 .inkdive-trash/
 test-results/

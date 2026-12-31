@@ -1,5 +1,7 @@
 # Verification
 
+The [2026-12-31 verification report](verification-report.md) records the current automated, browser and packaged macOS checks, fixes and remaining gaps.
+
 ## Automated
 
 `npm test` covers:
@@ -20,7 +22,7 @@ The release workflow also checks the finished DMG: its signature, both processor
 
 ## Not covered
 
-- Dragging blocks and the native folder picker need a manual check in the packaged app.
+- The native folder picker was checked in the packaged app. Pointer dragging passed in Chromium; native block/file-tree dragging still needs a manual packaged-app check because pointer automation failed in the current environment.
 - Windows and Linux builds are not configured.
 
 ## One-time diagram check

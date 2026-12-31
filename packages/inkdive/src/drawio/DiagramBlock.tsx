@@ -3,7 +3,7 @@ import { NodeViewWrapper } from '@tiptap/react';
 import type { NodeViewProps } from '@tiptap/react';
 import type { Editor } from '@tiptap/core';
 import type { Node } from '@tiptap/pm/model';
-import { FileCode2, PenLine, TriangleAlert, Workflow } from 'lucide-react';
+import { FileCode2, TriangleAlert, Workflow } from 'lucide-react';
 import type { Theme } from '../editor/layer';
 import { ViewContext } from '../editor/view-context';
 import { DiagramEditor } from './DiagramEditor';
@@ -42,14 +42,13 @@ export function DiagramBlock({ node, selected, updateAttributes }: NodeViewProps
     return () => { active = false; };
   }, [drawio, value, dark, editing, empty]);
 
-  const edit = drawio && <button type="button" className="ink-diagram-edit" onClick={() => setEditing(true)}><PenLine size={13}/>Edit diagram</button>;
   return <NodeViewWrapper className={'ink-diagram' + (selected ? ' ink-selected' : '')} contentEditable={false} onDoubleClick={() => { if (drawio && !editing) setEditing(true); }}>
     {drawio && picture && !empty && !error
-      ? <><img src={picture.src} alt={alt} width={widthOf(node.attrs.meta) || Math.ceil(picture.width)} draggable={false}/>{edit}</>
+      ? <img src={picture.src} alt={alt} width={widthOf(node.attrs.meta) || Math.ceil(picture.width)} draggable={false}/>
       : <div className="ink-diagram-empty">
         {error ? <TriangleAlert size={16}/> : <Workflow size={16}/>}
         <span role={error ? 'alert' : undefined}>{error || (empty ? 'Empty diagram' : drawio ? 'Drawing the diagram…' : 'draw.io diagram')}</span>
-        {edit}<button type="button" className="ink-diagram-source" onClick={source}><FileCode2 size={13}/>Edit source</button>
+        <button type="button" className="ink-diagram-source" onClick={source}><FileCode2 size={13}/>Edit source</button>
       </div>}
     {editing && drawio && <DiagramEditor address={drawio} dark={dark} theme={theme} value={value} onChange={next => updateAttributes({ value: next })} onClose={() => setEditing(false)}/>}
   </NodeViewWrapper>;

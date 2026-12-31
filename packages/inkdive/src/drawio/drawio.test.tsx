@@ -40,6 +40,9 @@ function fakeDrawio({ unreadable = '' } = {}) {
   };
 }
 const finish = async () => { await click(button(document.querySelector('dialog')!, 'Done')); await wait(600); };
+const editDiagram = async (host: Element) => {
+  await act(async () => host.querySelector('.ink-diagram')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
+};
 let address = 0, drawio: ReturnType<typeof fakeDrawio> | undefined;
 afterEach(() => { drawio?.stop(); document.body.innerHTML = ''; });
 async function open(source: string, props = {}) {
@@ -79,7 +82,8 @@ test('shows a diagram, and opening it changes nothing', async () => {
   const view = await open(page(xml('Idea'), 'drawio width=640')), image = view.host.querySelector('img')!;
   expect([image.alt, image.width]).toEqual(['Diagram: Idea', 640]);
   expect(drawio.sent.find(message => message.action === 'export')?.theme).toBe('dark');
-  await click(button(view.host, 'Edit diagram'));
+  expect(view.host.querySelector('button[aria-label="Edit diagram"]')).toBeNull();
+  await editDiagram(view.host);
   await wait();
   expect(document.querySelector('dialog')).toBeTruthy();
   await finish();
@@ -90,7 +94,7 @@ test('shows a diagram, and opening it changes nothing', async () => {
 test('writes each change to the page, and undo brings the diagram back', async () => {
   drawio = fakeDrawio();
   const source = page(xml('Idea')), view = await open(source);
-  await click(button(view.host, 'Edit diagram'));
+  await editDiagram(view.host);
   await wait();
   await drawio.draw(xml('Plan'));
   expect(view.latest()).toBe(page(xml('Plan').replace(/ \/>/g, '/>')));
@@ -103,7 +107,7 @@ test('writes each change to the page, and undo brings the diagram back', async (
 test('keeps a change that arrives just after pressing Done', async () => {
   drawio = fakeDrawio();
   const view = await open(page(xml('Idea')));
-  await click(button(view.host, 'Edit diagram'));
+  await editDiagram(view.host);
   await wait();
   await click(button(document.querySelector('dialog')!, 'Done'));
   await drawio.draw(xml('Moved'));
@@ -115,7 +119,7 @@ test('keeps a change that arrives just after pressing Done', async () => {
 test('ignores messages that do not come from its draw.io', async () => {
   drawio = fakeDrawio();
   const view = await open(page(xml('Idea')));
-  await click(button(view.host, 'Edit diagram'));
+  await editDiagram(view.host);
   await wait();
   await act(async () => { window.dispatchEvent(new MessageEvent('message', { source: window, data: JSON.stringify({ event: 'autosave', xml: xml('Forged') }) })); });
   expect(view.changes).toEqual([]);
@@ -148,7 +152,7 @@ test('says when a diagram is empty or cannot be read, and keeps its text', async
 test('without draw.io, a diagram is kept as source and nothing is loaded', async () => {
   const view = await open(page(xml('Idea')), { drawio: undefined });
   expect(view.host.textContent).toContain('draw.io diagram');
-  expect(button(view.host, 'Edit diagram')).toBeUndefined();
+  expect(view.host.querySelector('button[aria-label="Edit diagram"]')).toBeNull();
   expect(document.querySelector('iframe')).toBeNull();
   await click(view.host.querySelector('[aria-label="Insert block"]'));
   expect(button(view.host, 'Diagram')).toBeUndefined();

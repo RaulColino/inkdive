@@ -57,7 +57,7 @@ The MDX engine retains untouched source using parse-time snapshots. Editing one 
 
 ## Diagrams
 
-Press **/** and choose **Diagram** to draw one with [draw.io](https://www.drawio.com). Double-click a diagram, or use **Edit diagram**, to change it. Every change goes to the page while you draw, and **Undo** on the page takes it back.
+Press **/** and choose **Diagram** to draw one with [draw.io](https://www.drawio.com). Double-click a diagram to change it. Every change goes to the page while you draw, and **Undo** on the page takes it back.
 
 The page keeps the drawing as text, in a code block:
 

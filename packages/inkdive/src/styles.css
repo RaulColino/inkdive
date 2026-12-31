@@ -111,9 +111,6 @@
 .inkdive .ink-diagram{position:relative;margin:24px 0;border-radius:10px}
 .inkdive .ink-diagram img{display:block;max-width:100%;height:auto;margin:0 auto;border-radius:0}
 .inkdive .ink-diagram button{display:flex;align-items:center;gap:6px;font-size:12px;padding:5px 9px;border-radius:6px;color:var(--ink-tool)}
-.inkdive .ink-diagram-edit{border:1px solid var(--ink-float-line);background:var(--ink-float)}
-.inkdive .ink-diagram img~.ink-diagram-edit{position:absolute;top:4px;right:4px;opacity:0}
-.inkdive .ink-diagram:hover img~.ink-diagram-edit,.inkdive .ink-diagram.ink-selected img~.ink-diagram-edit,.inkdive .ink-diagram img~.ink-diagram-edit:focus-visible{opacity:1}
 .inkdive .ink-diagram-empty{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:88px;padding:14px 18px;border:1px dashed var(--ink-line-strong);border-radius:10px;color:var(--ink-soft);font-size:13px}
 .inkdive .ink-diagram-empty span{flex:1;min-width:140px}
 .inkdive .ink-diagram-dialog{position:fixed;inset:48px 20px 20px;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;overflow:hidden;border:1px solid var(--ink-float-line);border-radius:12px;background:var(--ink-panel);color:var(--ink-text);box-shadow:var(--ink-shadow)}

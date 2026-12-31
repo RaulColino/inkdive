@@ -3,8 +3,8 @@ import { DEFAULT_HANDLE_VISIBILITY, HANDLE_SETTINGS_KEY, normalizeHandleVisibili
 import type { HandleVisibility } from './handle-settings';
 
 describe('handle placement preferences', () => {
-  it('defaults to hover and toolbar handles', () => {
-    expect(normalizeHandleVisibility(null)).toEqual({ hover: true, options: true, focused: false });
+  it('defaults to click/focus and toolbar handles', () => {
+    expect(normalizeHandleVisibility(null)).toEqual({ hover: false, options: true, focused: true });
   });
   it('keeps at least one placement enabled for every valid combination', () => {
     for (let mask = 1; mask < 8; mask++) {

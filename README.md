@@ -40,7 +40,7 @@ The first launch opens a writable copy of the bundled samples. **Open folder** c
 - Click **Editing** to switch between visual editing and MDX source.
 - Select text to show the formatting toolbar beside it.
 - Press **/** on an empty paragraph, or use the bottom toolbar, to insert a block.
-- Hover beside a block to reveal the six-dot drag handle. Drag to reorder, or click it for **Move up** and **Move down**.
+- Click a block to reveal its six-dot drag handle. Drag to reorder, or click it for **Move up** and **Move down**.
 - Pages autosave after a short pause. The status beside the filename reports saves, errors, conflicts, and pages deleted on disk.
 
 Open **Editor settings** using the sliders button in the sidebar footer, **Workspace options → Editor settings**, or **⌘,**. Under **Block handles**, choose any combination of:
@@ -49,7 +49,7 @@ Open **Editor settings** using the sliders button in the sidebar footer, **Works
 - **Show handle in options toolbar** — in the floating formatting toolbar when text is selected.
 - **Show handle on click or focus** — reveal the active block’s handle, then fade out when the pointer moves away. Returning to that active block reveals it again.
 
-Hover and click/focus are mutually exclusive: selecting one turns the other off. The toolbar handle is independent. The default is hover plus toolbar handles. Preferences save automatically and survive relaunch, and the final enabled placement cannot be unchecked. The same six-dot icon is used everywhere; toolbar dragging moves the selected block range together.
+Hover and click/focus are mutually exclusive: selecting one turns the other off. The toolbar handle is independent. The default is click/focus plus toolbar handles. Preferences save automatically and survive relaunch, and the final enabled placement cannot be unchecked. The same six-dot icon is used everywhere; toolbar dragging moves the selected block range together.
 
 Visual editing supports headings, paragraphs, formatting, lists, checklists, tables, code blocks, images, quotes, dividers, Fumadocs Callout, Cards/Card, and Tabs/Tab. Custom JSX, expressions, imports, and footnotes remain available in source. Custom project components are preserved; their JavaScript is never executed by the editor.
 

@@ -1,340 +1,372 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
-import { BookOpen, PanelLeft, Plus, Search, FolderOpen, FileText, ChevronDown, ChevronRight, Ellipsis, X, Pencil, Code2, Check, LoaderCircle, AlertCircle, FolderPlus, FilePlus2, ArrowUpRight, Move, Trash2, RotateCcw, Folder, Command, ArrowLeft, MoreHorizontal, Settings2 } from 'lucide-react';
+import type { CSSProperties } from 'react';
+import { AlertCircle, ArrowUpRight, BookOpen, Check, ChevronDown, Code2, Download, Ellipsis, FilePlus2, FileText, FolderOpen, FolderPlus, LoaderCircle, MoreHorizontal, Move, PanelLeft, Pencil, Plus, RotateCcw, Search, Settings2, Trash2, X } from 'lucide-react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { DocumentEditor, defaultEngine } from 'inkdive/app';
+import { DocumentBanner } from './components/DocumentBanner';
 import { EditorSettings } from './components/EditorSettings';
+import { FileDialog } from './components/FileDialog';
+import { FileTree, draggedPath } from './components/FileTree';
+import { FinderIcon } from './components/FinderIcon';
+import { IconButton } from './components/IconButton';
 import { Mark } from './components/Mark';
-import { HANDLE_SETTINGS_KEY, readHandleVisibility, toggleHandleVisibility } from './lib/handle-settings';
+import { SearchDialog } from './components/SearchDialog';
+import { SidebarResizer, useSidebarSize } from './components/SidebarResizer';
 import { bridge, drawio, flatten, native } from './lib/bridge';
-import { basename, movedPath, normalize, parent, planMove } from './lib/references';
+import { isPage, unsaved } from './lib/documents';
+import { draftPaths, writeStored } from './lib/drafts';
+import { message } from './lib/errors';
+import { HANDLE_SETTINGS_KEY, readHandleVisibility, toggleHandleVisibility } from './lib/handle-settings';
+import { createPdf, pdfFilename } from './lib/pdf';
+import { basename, normalize, parent } from './lib/references';
 import { titleFromSource } from './lib/title';
-import { draftPaths, readDraft, readStored, removeDraft, syncDrafts, writeStored } from './lib/drafts';
+import { useDocuments } from './lib/use-documents';
+import { useDialogFocus } from './lib/use-dialog-focus';
+import { useFileDialog } from './lib/use-file-dialog';
 import type { HandleVisibility } from 'inkdive/app';
-import type { DocumentTab, Entry, MovePlan, Workspace } from './types';
+import type { DocumentTab, Entry, Workspace } from './types';
 
-type Dialog = { kind:'create'|'folder'|'move'|'delete'; path:string; value:string; plan?:MovePlan; error?:string };
-type Toast = { text:string; action?:()=>void; actionLabel?:string };
-const rawMessage=(error:unknown)=>error instanceof Error?error.message:String(error);
-const message=(error:unknown)=>rawMessage(error).replace(/^(?:MISSING|CONFLICT): /,'');
-const isMissing=(error:unknown)=>rawMessage(error).startsWith('MISSING');
-const unsaved=(tab:DocumentTab)=>tab.source!==tab.saved;
+interface Toast { text: string; action?: () => void; actionLabel?: string }
+const statusText = { saved: 'Saved', modified: 'Unsaved', saving: 'Saving', conflict: 'Conflict', error: 'Save failed', missing: 'Deleted on disk' };
 // Control combinations such as Control-N and Control-K are text editing keys on a Mac.
-const commandKey=(e:KeyboardEvent)=>/Mac|iP/.test(navigator.platform)?e.metaKey:e.ctrlKey;
-const editable=(path:string)=>/\.(mdx?|json|[jt]sx?|mjs|css|svg|txt|ya?ml)$/.test(path);
-const mdx=(path:string)=>/\.mdx?$/.test(path);
+const commandKey = (event: KeyboardEvent) => /Mac|iP/.test(navigator.platform) ? event.metaKey : event.ctrlKey;
+const tabTitle = ({ path, source }: DocumentTab) => titleFromSource(source, basename(path));
+const compactQuery = '(max-width: 820px)';
+
 /** Image paths are relative to the page, or to the project when they start with a slash. */
-async function loadImage(page:string,src:string) {
-  let decoded=src;try{decoded=decodeURIComponent(src);}catch{/* Use the path as written. */}
-  const path=normalize((decoded.startsWith('/')?'':parent(page)+'/')+decoded);
-  if(!path)throw new Error('Image not found.');
+async function loadImage(page: string, src: string) {
+  let decoded = src;
+  try { decoded = decodeURIComponent(src); } catch { /* Use the path as written. */ }
+  const path = normalize((decoded.startsWith('/') ? '' : parent(page) + '/') + decoded);
+  if (!path) throw new Error('Image not found.');
   // Next.js serves files in public/ from the site root.
-  return bridge.image(path).catch(error=>{if(src.startsWith('/'))return bridge.image('public/'+path);throw error;});
+  return bridge.image(path).catch(error => { if (src.startsWith('/')) return bridge.image('public/' + path); throw error; });
 }
-function Pane({tab,active,handleVisibility,onChange,onMode}:{tab:DocumentTab;active:boolean;handleVisibility:HandleVisibility;onChange:(source:string)=>void;onMode:(mode:DocumentTab['mode'])=>void}) {
-  const {path}=tab,load=useCallback((src:string)=>loadImage(path,src),[path]);
-  return <div className="document-pane" hidden={!active}><DocumentEditor document={tab} engine={defaultEngine} active={active} theme="dark" handleVisibility={handleVisibility} loadImage={load} drawio={drawio} onChange={onChange} onMode={onMode}/></div>;
+function Pane({ tab, active, handleVisibility, onChange, onMode }: {
+  tab: DocumentTab;
+  active: boolean;
+  handleVisibility: HandleVisibility;
+  onChange: (source: string) => void;
+  onMode: (mode: DocumentTab['mode']) => void;
+}) {
+  const { path } = tab, load = useCallback((src: string) => loadImage(path, src), [path]);
+  return <div className="document-pane" hidden={!active}>
+    <DocumentEditor document={tab} engine={defaultEngine} active={active} theme="dark" handleVisibility={handleVisibility} loadImage={load} drawio={drawio} onChange={onChange} onMode={onMode}/>
+  </div>;
 }
-function IconButton({label,children,onClick,className=''}:{label:string;children:ReactNode;onClick:()=>void;className?:string}) {
-  return <button type="button" className={'icon-button '+className} title={label} aria-label={label} onClick={onClick}>{children}</button>;
+function SaveStatus({ status }: { status: DocumentTab['status'] }) {
+  const icon = status === 'saving' ? <LoaderCircle className="spin" size={12}/>
+    : status === 'saved' ? <Check size={12}/>
+    : status === 'modified' ? <span className="unsaved-dot"/>
+    : <AlertCircle size={12}/>;
+  return <span className={'save-status ' + (status === 'missing' ? 'conflict' : status)}>{icon}{statusText[status]}</span>;
 }
-function Tree({entries,active,depth=0,onOpen,onMenu,onDrop}:{entries:Entry[];active:string;depth?:number;onOpen:(path:string)=>void;onMenu:(e:Entry,x:number,y:number)=>void;onDrop:(from:string,folder:string)=>void}) {
-  const [closed,setClosed]=useState<Set<string>>(new Set());
-  return <>{entries.map(entry=><div key={entry.path} className="tree-group">
-    <div className={'tree-row'+(entry.path===active?' active':'')} style={{paddingLeft:14+depth*16}} draggable onDragStart={e=>{e.dataTransfer.setData('text/inkdive-path',entry.path);e.dataTransfer.effectAllowed='move';}} onDragOver={e=>{if(entry.directory){e.preventDefault();e.currentTarget.classList.add('drop-target');}}} onDragLeave={e=>e.currentTarget.classList.remove('drop-target')} onDrop={e=>{e.preventDefault();e.stopPropagation();e.currentTarget.classList.remove('drop-target');const from=e.dataTransfer.getData('text/inkdive-path');if(from&&entry.directory)onDrop(from,entry.path);}} onContextMenu={e=>{e.preventDefault();onMenu(entry,e.clientX,e.clientY);}}>
-      <button className="tree-item" onClick={()=>entry.directory?setClosed(prev=>{const next=new Set(prev);if(next.has(entry.path))next.delete(entry.path);else next.add(entry.path);return next;}):onOpen(entry.path)} title={entry.path}>
-        {entry.directory?<>{closed.has(entry.path)?<ChevronRight size={13}/>:<ChevronDown size={13}/>}<Folder size={15}/></>:<><span className="tree-indent"/><FileText size={15}/></>}
-        <span>{entry.name.replace(/\.mdx?$/,'').replace(/[-_]/g,' ')}</span>
-      </button>
-      <button className="row-menu icon-button" aria-label={'Options for '+entry.name} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();onMenu(entry,r.right,r.bottom);}}><Ellipsis size={15}/></button>
-    </div>
-    {entry.directory&&!closed.has(entry.path)&&<Tree entries={entry.children||[]} active={active} depth={depth+1} onOpen={onOpen} onMenu={onMenu} onDrop={onDrop}/>}
-  </div>)}</>;
-}
+
+/** The workspace: which folder is open, and everything around the pages. */
 export default function App() {
-  const [workspace,setWorkspace]=useState<Workspace|null>(null),rootRef=useRef('');
-  const [tabs,setTabs]=useState<DocumentTab[]>([]),tabsRef=useRef<DocumentTab[]>([]);
-  const [active,setActive]=useState(''),[sidebar,setSidebar]=useState(true),[search,setSearch]=useState(false),[query,setQuery]=useState('');
-  const [dialog,setDialog]=useState<Dialog|null>(null),[busy,setBusy]=useState(false),busyRef=useRef(false);
-  const [context,setContext]=useState<{entry:Entry;x:number;y:number}|null>(null),[modeMenu,setModeMenu]=useState(false);
-  const [toast,setToast]=useState<Toast|null>(null),toastTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
-  const [lastDeleted,setLastDeleted]=useState<{root:string;id:string;path:string}|null>(readStored('inkdive.lastDeleted',null));
-  const [closeWarning,setCloseWarning]=useState(false);
-  const [handleVisibility,setHandleVisibility]=useState(readHandleVisibility);
-  const [settingsOpen,setSettingsOpen]=useState(false);
-  const settingsReturnFocus=useRef<HTMLElement|null>(null);
-  const inFlight=useRef(new Map<string,Promise<boolean>>());
-  const reconcileRef=useRef<()=>Promise<void>>(async()=>{});
-  const flushRef=useRef<(strict?:boolean)=>Promise<boolean>>(async()=>true);
-  const draftsFull=useRef(false);
-  const commit=useCallback((value:DocumentTab[]|((prev:DocumentTab[])=>DocumentTab[]))=>{const next=typeof value==='function'?value(tabsRef.current):value;tabsRef.current=next;setTabs(next);},[]);
-  const patch=useCallback((path:string,fn:(tab:DocumentTab)=>DocumentTab)=>commit(prev=>prev.map(t=>t.path===path?fn(t):t)),[commit]);
-  const notify=useCallback((text:string,action?:()=>void,actionLabel?:string,sticky=false)=>{
-    setToast({text,action,actionLabel});if(toastTimer.current)clearTimeout(toastTimer.current);toastTimer.current=sticky?null:setTimeout(()=>setToast(null),7000);
-  },[]);
-  const openSettings=()=>{
-    settingsReturnFocus.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
-    setContext(null);setModeMenu(false);setSettingsOpen(true);
+  const [workspace, setWorkspace] = useState<Workspace | null>(null), root = useRef('');
+  const [compact, setCompact] = useState(() => window.matchMedia?.(compactQuery).matches ?? false);
+  const [sidebar, setSidebar] = useState(() => !(window.matchMedia?.(compactQuery).matches ?? false)), [search, setSearch] = useState(false);
+  const sidebarElement = useRef<HTMLElement>(null), sidebarToggle = useRef<HTMLButtonElement>(null);
+  const sidebarSize = useSidebarSize();
+  const [context, setContext] = useState<{ entry: Entry; x: number; y: number } | null>(null), [modeMenu, setModeMenu] = useState(false);
+  const [toast, setToast] = useState<Toast | null>(null), toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [closeWarning, setCloseWarning] = useState(false);
+  const closeDialog = useDialogFocus<HTMLDivElement>(closeWarning);
+  const [handleVisibility, setHandleVisibility] = useState(readHandleVisibility);
+  const [settingsOpen, setSettingsOpen] = useState(false), settingsReturnFocus = useRef<HTMLElement | null>(null);
+  const [exporting, setExporting] = useState(false), exportingRef = useRef(false);
+  const busy = useRef(false);
+
+  useEffect(() => {
+    const query = window.matchMedia?.(compactQuery);
+    if (!query) return;
+    const change = () => { setCompact(query.matches); setSidebar(!query.matches); };
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  useEffect(() => {
+    if (compact && sidebar) sidebarElement.current?.querySelector<HTMLButtonElement>('button')?.focus();
+  }, [compact, sidebar]);
+  const closeSidebar = () => {
+    setSidebar(false);
+    requestAnimationFrame(() => sidebarToggle.current?.focus());
   };
-  const closeSettings=()=>{
+  const dismissMobileSidebar = () => { if (compact) setSidebar(false); };
+
+  const notify = useCallback((text: string, action?: () => void, actionLabel?: string, sticky = false) => {
+    setToast({ text, action, actionLabel });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = sticky ? null : setTimeout(() => setToast(null), 7000);
+  }, []);
+  const closeMenus = () => { setContext(null); setModeMenu(false); };
+  const openSettings = () => {
+    settingsReturnFocus.current = compact ? sidebarToggle.current : document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeMenus();
+    dismissMobileSidebar();
+    setSettingsOpen(true);
+  };
+  const closeSettings = () => {
     setSettingsOpen(false);
-    requestAnimationFrame(()=>settingsReturnFocus.current?.isConnected&&settingsReturnFocus.current.focus());
+    requestAnimationFrame(() => settingsReturnFocus.current?.isConnected && settingsReturnFocus.current.focus());
   };
-  useEffect(()=>{
-    if(!writeStored(HANDLE_SETTINGS_KEY,handleVisibility))notify('Your handle settings could not be saved. They will apply for this session.');
-  },[handleVisibility,notify]);
-  const refresh=async()=>{const entries=await bridge.list();setWorkspace(w=>w?{...w,entries}:w);};
-  const openFile=async(path:string)=>{
-    if(!editable(path)){notify('This file can be managed from the sidebar, but is not a text document.');return;}
-    if(tabsRef.current.some(t=>t.path===path)){setActive(path);setSearch(false);return;}
-    const root=rootRef.current,draft=readDraft(root,path);
-    let disk:string|undefined;
-    try{disk=(await bridge.read(path)).content;}catch(error){if(!draft||!isMissing(error)){notify(message(error));return;}}
-    if(rootRef.current!==root)return;
-    if(!tabsRef.current.some(t=>t.path===path)){
-      const mode=mdx(path)?'visual' as const:'source' as const;
-      // Keep the draft's own base text until a conflict is resolved, so a later restart still detects it.
-      const tab:DocumentTab=disk===undefined?{path,mode,...draft!,status:'missing'}
-        :!draft||draft.source===disk?{path,mode,source:disk,saved:disk,status:'saved'}
-        :draft.saved===disk?{path,mode,...draft,status:'modified'}
-        :{path,mode,...draft,status:'conflict',disk};
-      commit(prev=>[...prev,tab]);
-      if(tab.status!=='saved')notify('Recovered your unsaved edits to '+basename(path)+'.');
-    }
-    setActive(path);setSearch(false);
+  useEffect(() => {
+    if (!writeStored(HANDLE_SETTINGS_KEY, handleVisibility)) notify('Your handle settings could not be saved. They will apply for this session.');
+  }, [handleVisibility, notify]);
+
+  const entries = workspace?.entries || [], all = flatten(entries);
+  const refresh = async () => { const entries = await bridge.list(); setWorkspace(current => current ? { ...current, entries } : current); };
+  const documents = useDocuments({ root, busy, refresh, notify }), { tabs, active, current } = documents;
+  const openFile = async (path: string) => {
+    if (!await documents.open(path)) return;
+    setSearch(false);
+    if (compact && sidebar) closeSidebar();
   };
-  const loadWorkspace=async(w:Workspace,remember=true)=>{
-    rootRef.current=w.root;if(remember)try{localStorage.setItem('inkdive.projectRoot',w.root);}catch{/* The folder can be chosen again. */}
-    setWorkspace(w);commit([]);setActive('');
-    const recovered=draftPaths(w.root);
-    for(const path of recovered)await openFile(path);
-    const files=flatten(w.entries),first=files.find(e=>e.path==='index.mdx')||files.find(e=>!e.directory&&mdx(e.path));
-    if(!recovered.length&&first)await openFile(first.path);
-    if(w.recovered)notify('Recovered an interrupted file operation. Your original files were restored.');
+  const files = useFileDialog({ root, busy, entries, documents, openFile, refresh, notify });
+  const startCreate = (directory = false, folder = '') => { setContext(null); dismissMobileSidebar(); files.startCreate(directory, folder); };
+  const startMove = (path: string, folder?: string) => { setContext(null); dismissMobileSidebar(); files.startMove(path, folder); };
+  const openSearch = () => { dismissMobileSidebar(); setSearch(true); };
+
+  const loadWorkspace = async (next: Workspace, remember = true) => {
+    root.current = next.root;
+    if (remember) try { localStorage.setItem('inkdive.projectRoot', next.root); } catch { /* The folder can be chosen again. */ }
+    setWorkspace(next);
+    documents.reset();
+    const recovered = draftPaths(next.root);
+    for (const path of recovered) await openFile(path);
+    const found = flatten(next.entries), first = found.find(entry => entry.path === 'index.mdx') || found.find(entry => !entry.directory && isPage(entry.path));
+    if (!recovered.length && first) await openFile(first.path);
+    if (next.recovered) notify('Recovered an interrupted file operation. Your original files were restored.');
   };
-  const saveDoc=async(path:string):Promise<boolean>=>{
-    const pending=inFlight.current.get(path);if(pending){await pending;return saveDoc(path);}
-    const tab=tabsRef.current.find(t=>t.path===path);
-    if(!tab)return true;
-    if(tab.status==='conflict')return false;
-    if(!unsaved(tab))return true;
-    if(tab.status==='missing')return false;
-    const task=(async()=>{
-      patch(path,t=>({...t,status:'saving',error:undefined}));
-      try{
-        await bridge.write(path,tab.source,tab.saved);
-        patch(path,t=>({...t,saved:tab.source,status:t.source===tab.source?'saved':'modified',error:undefined}));
-        return true;
-      }catch(error){
-        let disk:string|undefined,missing=isMissing(error);
-        if(rawMessage(error).includes('CONFLICT')){try{disk=(await bridge.read(path)).content;}catch(readError){missing=isMissing(readError);}}
-        patch(path,t=>({...t,status:missing?'missing':disk!==undefined?'conflict':'error',error:message(error),disk}));
-        return false;
-      }
-    })();
-    inFlight.current.set(path,task);
-    try{return await task;}finally{inFlight.current.delete(path);}
+  const chooseFolder = async () => {
+    if (!await documents.saveAll()) { notify('Resolve pending save conflicts before switching folders.'); return; }
+    try { const next = await bridge.pickFolder(); if (next) await loadWorkspace(next); } catch (error) { notify(message(error)); }
   };
-  /** A page deleted on disk keeps its draft and must not block other work. `strict` also stops for those. */
-  const flushAll=async(strict=false)=>{
-    for(const {path} of tabsRef.current){
-      if(await saveDoc(path))continue;
-      if(strict||tabsRef.current.find(t=>t.path===path)?.status!=='missing')return false;
-    }
-    return true;
-  };
-  flushRef.current=flushAll;
-  reconcileRef.current=async()=>{
-    if(busyRef.current||!rootRef.current)return;
-    await refresh();
-    for(const {path} of [...tabsRef.current]){
-      const before=tabsRef.current.find(t=>t.path===path);
-      if(!before||inFlight.current.has(path))continue;
-      let disk:string|undefined,failure:unknown;
-      try{disk=(await bridge.read(path)).content;}catch(error){failure=error;}
-      patch(path,tab=>{
-        // A save that ran during this read makes the result stale. Its own disk event follows.
-        if(tab.saved!==before.saved||inFlight.current.has(path))return tab;
-        if(disk===undefined)return {...tab,status:isMissing(failure)?'missing':'error',error:message(failure),disk:undefined};
-        const settled={...tab,disk:undefined,error:undefined};
-        if(disk===tab.saved)return ['missing','error','conflict'].includes(tab.status)?{...settled,status:unsaved(tab)?'modified':'saved'}:tab;
-        if(!unsaved(tab)||tab.source===disk)return {...settled,source:disk,saved:disk,status:'saved'};
-        return {...tab,status:'conflict',disk};
-      });
-    }
-  };
-  useEffect(()=>{
-    let active=true;bridge.openLast().then(async({workspace:w,unavailable})=>{
-      if(!active)return;
-      await loadWorkspace(w,!unavailable);
-      if(unavailable){
-        const retry=()=>{setToast(null);void bridge.openRoot(unavailable.root).then(next=>loadWorkspace(next)).catch(error=>notify('Still could not open '+basename(unavailable.root)+'. '+message(error),retry,'Try again',true));};
-        notify('Could not open '+unavailable.root+'. '+message(unavailable.reason)+' Showing the samples instead.',retry,'Try again',true);
-      }
-    }).catch(e=>notify(message(e)));
-    let timer:ReturnType<typeof setTimeout>;let unlisten:()=>void=()=>{};
-    bridge.watch(()=>{clearTimeout(timer);timer=setTimeout(()=>void reconcileRef.current().catch(e=>notify(message(e))),220);}).then(fn=>{if(active)unlisten=fn;else fn();});
-    return()=>{active=false;clearTimeout(timer);unlisten();};
-  },[]);
-  useEffect(()=>{
-    const timers=tabs.filter(t=>t.status==='modified').map(t=>setTimeout(()=>void saveDoc(t.path),700));
-    const stored=syncDrafts(rootRef.current,tabs);
-    if(!stored&&!draftsFull.current)notify('There is no room left for recovery drafts. Autosave still works, but unsaved text would not survive a crash.');
-    draftsFull.current=!stored;
-    return()=>timers.forEach(clearTimeout);
-  },[tabs]);
-  useEffect(()=>{
-    const key=(e:KeyboardEvent)=>{
-      if(!commandKey(e))return;
-      if(e.key===','){e.preventDefault();openSettings();return;}
-      if(e.key.toLowerCase()==='s'){e.preventDefault();void flushRef.current();}
-      if(e.key.toLowerCase()==='k'){e.preventDefault();setSearch(s=>!s);setQuery('');}
-      if(e.key.toLowerCase()==='n'){e.preventDefault();setDialog({kind:e.shiftKey?'folder':'create',path:'',value:e.shiftKey?'New folder':'new-page.mdx'});}
-      if(e.key==='\\'){e.preventDefault();setSidebar(s=>!s);}
+  const openLast = async (mounted: () => boolean) => {
+    const { workspace: last, unavailable } = await bridge.openLast();
+    if (!mounted()) return;
+    await loadWorkspace(last, !unavailable);
+    if (!unavailable) return;
+    const retry = () => {
+      setToast(null);
+      void bridge.openRoot(unavailable.root).then(next => loadWorkspace(next))
+        .catch(error => notify('Still could not open ' + basename(unavailable.root) + '. ' + message(error), retry, 'Try again', true));
     };
-    window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
-  },[]);
-  useEffect(()=>{
-    const close=(e:MouseEvent)=>{if(!(e.target as HTMLElement).closest('.context-menu,.mode-anchor')){setContext(null);setModeMenu(false);}};
-    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'){if(settingsOpen){closeSettings();return;}setSearch(false);setContext(null);setModeMenu(false);if(!busyRef.current)setDialog(null);}};
-    window.addEventListener('mousedown',close);window.addEventListener('keydown',escape);return()=>{window.removeEventListener('mousedown',close);window.removeEventListener('keydown',escape);};
-  },[settingsOpen]);
-  useEffect(()=>{
-    if(!native)return;
-    let off:()=>void=()=>{};let alive=true;
-    getCurrentWindow().onCloseRequested(async e=>{e.preventDefault();if(await flushRef.current(true))await getCurrentWindow().destroy();else setCloseWarning(true);}).then(fn=>{if(alive)off=fn;else fn();});
-    return()=>{alive=false;off();};
-  },[]);
-  const current=tabs.find(t=>t.path===active);
-  useEffect(()=>{if(native)void getCurrentWindow().setTitle((current?titleFromSource(current.source,basename(current.path))+' — ':'')+'Inkdive');},[active,current?.source]);
-  const chooseFolder=async()=>{
-    if(!await flushAll()){notify('Resolve pending save conflicts before switching folders.');return;}
-    try{const w=await bridge.pickFolder();if(w)await loadWorkspace(w);}catch(e){notify(message(e));}
+    notify('Could not open ' + unavailable.root + '. ' + message(unavailable.reason) + ' Showing the samples instead.', retry, 'Try again', true);
   };
-  const closeTab=async(path:string)=>{
-    if(!await saveDoc(path)){
-      setActive(path);
-      notify(tabsRef.current.find(t=>t.path===path)?.status==='missing'?'This page was deleted on disk. Save it again or discard your edits first.':'Save or resolve this page before closing it.');
-      return;
-    }
-    const remaining=tabsRef.current.filter(t=>t.path!==path);commit(remaining);if(active===path)setActive(remaining.at(-1)?.path||'');
+  useEffect(() => {
+    let mounted = true, timer: ReturnType<typeof setTimeout>, unlisten = () => {};
+    openLast(() => mounted).catch(error => notify(message(error)));
+    const changed = () => { clearTimeout(timer); timer = setTimeout(() => void documents.reconcile().catch(error => notify(message(error))), 220); };
+    bridge.watch(changed).then(stop => { if (mounted) unlisten = stop; else stop(); });
+    return () => { mounted = false; clearTimeout(timer); unlisten(); };
+  }, []);
+
+  useEffect(() => {
+    const shortcuts: Record<string, (event: KeyboardEvent) => void> = {
+      ',': openSettings,
+      s: () => void documents.saveAll(),
+      k: () => { dismissMobileSidebar(); setSearch(open => !open); },
+      n: event => startCreate(event.shiftKey),
+      '\\': () => setSidebar(open => !open),
+    };
+    const key = (event: KeyboardEvent) => {
+      const run = commandKey(event) && shortcuts[event.key.toLowerCase()];
+      if (run) { event.preventDefault(); run(event); }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [compact]);
+  useEffect(() => {
+    const press = (event: MouseEvent) => { if (!(event.target as HTMLElement).closest('.context-menu,.mode-anchor')) closeMenus(); };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (settingsOpen) { closeSettings(); return; }
+      if (compact && sidebar && !search && !files.action && !context && !modeMenu) closeSidebar();
+      setSearch(false);
+      closeMenus();
+      files.close();
+    };
+    window.addEventListener('mousedown', press);
+    window.addEventListener('keydown', escape);
+    return () => { window.removeEventListener('mousedown', press); window.removeEventListener('keydown', escape); };
+  }, [settingsOpen, compact, sidebar, search, files.action, context, modeMenu]);
+  useEffect(() => {
+    if (!native) return;
+    let mounted = true, unlisten = () => {};
+    getCurrentWindow().onCloseRequested(async event => {
+      event.preventDefault();
+      if (await documents.saveAll(true)) await getCurrentWindow().destroy(); else setCloseWarning(true);
+    }).then(stop => { if (mounted) unlisten = stop; else stop(); });
+    return () => { mounted = false; unlisten(); };
+  }, []);
+  useEffect(() => {
+    if (native) void getCurrentWindow().setTitle((current ? tabTitle(current) + ' — ' : '') + 'Inkdive');
+  }, [active, current?.source]);
+
+  const downloadPdf = async (path: string) => {
+    if (exportingRef.current) return;
+    exportingRef.current = true;
+    setExporting(true);
+    closeMenus();
+    try {
+      const source = documents.find(path)?.source ?? (await bridge.read(path)).content;
+      const pdf = await createPdf({ title: titleFromSource(source, basename(path)), source, loadImage: src => loadImage(path, src), drawio });
+      if (await bridge.downloadPdf(pdfFilename(path), pdf)) notify(native ? 'PDF saved.' : 'PDF downloaded.');
+    } catch (error) { notify('Could not download PDF. ' + message(error)); }
+    finally { exportingRef.current = false; setExporting(false); }
   };
-  const startCreate=(directory=false,folder='')=>{setContext(null);setDialog({kind:directory?'folder':'create',path:folder,value:(folder?folder+'/':'')+(directory?'New folder':'new-page.mdx')});};
-  const startMove=(from:string,folder?:string)=>{setContext(null);setDialog({kind:'move',path:from,value:folder===undefined?from:(folder?folder+'/':'')+basename(from)});};
-  const restore=async(id:string)=>{
-    try{const path=await bridge.restore(id);setLastDeleted(null);localStorage.removeItem('inkdive.lastDeleted');await refresh();notify('Restored '+basename(path)+'.');}catch(e){notify(message(e));}
+  const showInFinder = async (path: string) => {
+    closeMenus();
+    try { await bridge.showInFinder(path); }
+    catch (error) { notify('Could not show in Finder. ' + message(error)); }
   };
-  const submit=async(e:FormEvent)=>{
-    e.preventDefault();if(!dialog||busy)return;
-    if(!await flushAll()){setDialog({...dialog,error:'Resolve pending save conflicts before changing files.'});return;}
-    setBusy(true);busyRef.current=true;
-    try{
-      if(dialog.kind==='delete'){
-        const item=await bridge.remove(dialog.path),record={...item,root:rootRef.current};setLastDeleted(record);writeStored('inkdive.lastDeleted',record);
-        const remaining=tabsRef.current.filter(t=>t.path!==dialog.path&&!t.path.startsWith(dialog.path+'/'));commit(remaining);if(!remaining.some(t=>t.path===active))setActive(remaining.at(-1)?.path||'');
-        setDialog(null);await refresh();notify('Moved '+basename(dialog.path)+' to recovery.',()=>void restore(item.id),'Undo');
-      }else{
-        let value=dialog.value.trim();
-        if(!value||value.startsWith('/')||value.split('/').some(s=>!s||s==='.'||s==='..'||s.startsWith('.inkdive-')))throw new Error('Use a relative path inside this folder.');
-        if(dialog.kind==='move'){
-          if(value===dialog.path){setDialog(null);return;}
-          if(!dialog.plan){
-            const files=await bridge.texts(),paths=flatten(workspace?.entries||[]).map(e=>e.path);
-            const plan=planMove(files,dialog.path,value,paths);
-            setDialog({...dialog,value,plan,error:undefined});return;
-          }
-          await bridge.move(dialog.path,value,dialog.plan.patches);
-          const next:DocumentTab[]=[];
-          for(const tab of tabsRef.current){
-            const path=movedPath(tab.path,dialog.path,value);
-            if(path!==tab.path)removeDraft(rootRef.current,tab.path);
-            // The move is already done, so a page that cannot be read must not turn it into a failure.
-            try{
-              const disk=(await bridge.read(path)).content;
-              next.push(unsaved(tab)?{...tab,path,status:'conflict',disk}:{...tab,path,source:disk,saved:disk,status:'saved',error:undefined,disk:undefined});
-            }catch(error){next.push({...tab,path,status:isMissing(error)?'missing':'error',error:message(error),disk:undefined});}
-          }
-          commit(next);setActive(movedPath(active,dialog.path,value));await refresh();setDialog(null);
-          notify('Moved '+basename(value)+' · updated '+dialog.plan.patches.length+' file'+(dialog.plan.patches.length===1?'':'s')+'.');
-        }else{
-          if(dialog.kind==='create'&&!basename(value).includes('.'))value+='.mdx';
-          await bridge.create(value,dialog.kind==='folder',mdx(value)?'# '+basename(value).replace(/\.mdx?$/,'').replace(/[-_]/g,' ')+'\n\n':'');
-          await refresh();setDialog(null);if(dialog.kind==='create')await openFile(value);
-        }
-      }
-    }catch(error){setDialog(d=>d?{...d,error:message(error)}:d);}
-    finally{setBusy(false);busyRef.current=false;}
-  };
-  const resolveConflict=(keep:boolean)=>{
-    if(!current||current.disk===undefined)return;
-    patch(current.path,t=>({...t,source:keep?t.source:t.disk!,saved:t.disk!,disk:undefined,status:keep?'modified':'saved',error:undefined}));
-  };
-  const saveMissing=async(tab:DocumentTab)=>{
-    patch(tab.path,t=>({...t,status:'saving'}));
-    try{
-      await bridge.create(tab.path,false,tab.source);
-      patch(tab.path,t=>({...t,saved:tab.source,status:t.source===tab.source?'saved':'modified',error:undefined}));
-      await refresh();
-    }catch(error){
-      patch(tab.path,t=>({...t,status:'missing'}));notify(message(error));
-      await reconcileRef.current(); // The file may have come back in the meantime.
-    }
-  };
-  const discardMissing=(path:string)=>{
-    removeDraft(rootRef.current,path);
-    const remaining=tabsRef.current.filter(t=>t.path!==path);commit(remaining);if(active===path)setActive(remaining.at(-1)?.path||'');
-  };
-  const setMode=(mode:'visual'|'source')=>{if(current)patch(current.path,t=>({...t,mode}));setModeMenu(false);};
-  const entries=workspace?.entries||[];
-  const all=flatten(entries),results=all.filter(e=>!e.directory&&editable(e.path)&&e.path.toLowerCase().includes(query.toLowerCase()));
-  return <div className={'app'+(native?' native':'')+(sidebar?'':' sidebar-hidden')}>
-    <aside className="sidebar">
-      <div className="brand" data-tauri-drag-region="deep"><Mark size={20}/><span>Inkdive</span><span className="brand-dot"/></div>
-      <nav className="workspace-actions">
-        <button onClick={()=>startCreate()}><Plus size={19}/>New page<span className="shortcut">⌘ N</span></button>
-        <button onClick={()=>{setSearch(true);setQuery('');}}><Search size={18}/>Search<span className="shortcut">⌘ K</span></button>
-        <button onClick={()=>void chooseFolder()}><FolderOpen size={18}/>Open folder</button>
-      </nav>
-      <div className="tree-heading"><span>DOCUMENTATION</span><div><IconButton label="New folder" onClick={()=>startCreate(true)}><FolderPlus size={14}/></IconButton><IconButton label="New page" onClick={()=>startCreate()}><Plus size={16}/></IconButton></div></div>
-      <div className="file-tree" onDragOver={e=>{if(e.target===e.currentTarget)e.preventDefault();}} onDrop={e=>{if(e.target===e.currentTarget){e.preventDefault();const from=e.dataTransfer.getData('text/inkdive-path');if(from)startMove(from,'');}}}>
-        <Tree entries={entries} active={active} onOpen={p=>void openFile(p)} onMenu={(entry,x,y)=>setContext({entry,x:Math.min(x,window.innerWidth-220),y:Math.min(y,window.innerHeight-230)})} onDrop={startMove}/>
-        {!entries.length&&<p className="sidebar-empty">Open a folder to find your pages.</p>}
+  const setMode = (mode: DocumentTab['mode']) => { if (current) documents.setMode(current.path, mode); setModeMenu(false); };
+
+  const sidebarPanel = <aside className="sidebar" id="workspace-sidebar" ref={sidebarElement} inert={!sidebar}
+    role={compact ? 'dialog' : undefined} aria-modal={compact && sidebar ? true : undefined} aria-label="Workspace navigation"
+    onKeyDown={event => {
+      if (!compact || event.key !== 'Tab') return;
+      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not([disabled])'));
+      const first = controls[0], last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    }}>
+    <div className="brand" data-tauri-drag-region="deep"><Mark size={20}/><span>Inkdive</span>
+      {compact && <IconButton label="Close sidebar" onClick={closeSidebar}><X size={20}/></IconButton>}
+    </div>
+    <nav className="workspace-actions">
+      <button onClick={() => startCreate()}><Plus size={19}/>New page<span className="shortcut">⌘ N</span></button>
+      <button onClick={openSearch}><Search size={18}/>Search<span className="shortcut">⌘ K</span></button>
+      <button onClick={() => void chooseFolder()}><FolderOpen size={18}/>Open folder</button>
+    </nav>
+    <div className="tree-heading">
+      <span title={workspace?.name}>{workspace?.name || 'Your workspace'}</span>
+      <div>
+        <IconButton label="New folder" onClick={() => startCreate(true)}><FolderPlus size={14}/></IconButton>
+        <IconButton label="New page" onClick={() => startCreate()}><Plus size={16}/></IconButton>
       </div>
-      <footer className="sidebar-footer"><div className="workspace-avatar"><BookOpen size={16}/></div><div><strong>{workspace?.name||'Your workspace'}</strong><span><span className="status-dot"/>Local files</span></div><IconButton label="Editor settings" onClick={openSettings}><Settings2 size={16}/></IconButton><IconButton label="Workspace options" onClick={()=>setContext({entry:{path:'',name:'Workspace',directory:true},x:16,y:window.innerHeight-214})}><MoreHorizontal size={17}/></IconButton></footer>
-    </aside>
-    <main className="workspace">
-      <div className="tab-strip" data-tauri-drag-region="deep">
-        {!sidebar&&<IconButton label="Show sidebar" onClick={()=>setSidebar(true)}><PanelLeft size={17}/></IconButton>}
-        <div className="document-tabs" role="tablist" aria-label="Open documents">{tabs.map(tab=><div key={tab.path} className={'document-tab'+(active===tab.path?' active':'')}><button role="tab" aria-selected={active===tab.path} onClick={()=>setActive(tab.path)}><FileText size={14}/><span>{mdx(tab.path)?titleFromSource(tab.source,basename(tab.path)):basename(tab.path)}</span>{tab.source!==tab.saved&&<span className="unsaved-dot"/>}</button><button className="close-tab" aria-label={'Close '+basename(tab.path)} onClick={()=>void closeTab(tab.path)}><X size={12}/></button></div>)}</div>
-        <IconButton label="New document" onClick={()=>startCreate()}><Plus size={18}/></IconButton>
-        <div className="titlebar-space"/>
-        <span className="local-label"><span className="status-dot"/>On your Mac</span>
-      </div>
+    </div>
+    <div className="file-tree"
+      onDragOver={event => { if (event.target === event.currentTarget) event.preventDefault(); }}
+      onDrop={event => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        const from = draggedPath(event);
+        if (from) startMove(from, '');
+      }}>
+      <FileTree entries={entries} active={active} onOpen={path => void openFile(path)} onDrop={startMove}
+        onMenu={(entry, x, y) => setContext({ entry, x: Math.min(x, window.innerWidth - 220), y: Math.min(y, window.innerHeight - 260) })}/>
+      {!entries.length && <p className="sidebar-empty">Open a folder to find your pages.</p>}
+    </div>
+    <footer className="sidebar-footer">
+      <div className="workspace-avatar"><BookOpen size={16}/></div>
+      <div><strong>{workspace?.name || 'Your workspace'}</strong></div>
+      <IconButton label="Editor settings" onClick={openSettings}><Settings2 size={16}/></IconButton>
+      <IconButton label="Workspace options" onClick={() => setContext({ entry: { path: '', name: 'Workspace', directory: true }, x: 16, y: window.innerHeight - 214 })}><MoreHorizontal size={17}/></IconButton>
+    </footer>
+    {compact && sidebar && context && contextMenu(context)}
+    {!compact && sidebar && <SidebarResizer {...sidebarSize}/>}
+  </aside>;
+
+  const tabStrip = <div className="tab-strip" data-tauri-drag-region="deep">
+    {!sidebar && !compact && <IconButton label="Show sidebar" onClick={() => setSidebar(true)}><PanelLeft size={17}/></IconButton>}
+    <div className="document-tabs" role="tablist" aria-label="Open documents">
+      {tabs.map(tab => <div key={tab.path} className={'document-tab' + (active === tab.path ? ' active' : '')}>
+        <button role="tab" aria-selected={active === tab.path} onClick={() => documents.setActive(tab.path)}>
+          <FileText size={14}/><span>{isPage(tab.path) ? tabTitle(tab) : basename(tab.path)}</span>{unsaved(tab) && <span className="unsaved-dot"/>}
+        </button>
+        <button className="close-tab" aria-label={'Close ' + basename(tab.path)} onClick={() => void documents.close(tab.path)}><X size={12}/></button>
+      </div>)}
+    </div>
+    <IconButton label="New document" onClick={() => startCreate()}><Plus size={18}/></IconButton>
+    <div className="titlebar-space"/>
+  </div>;
+
+  const pageControls = current && <>
+    <div className="mode-anchor">
+      <button className="mode-button" aria-label="Editing mode" title={current.mode === 'visual' ? 'Visual editing' : 'MDX source'} aria-expanded={modeMenu} onClick={() => setModeMenu(!modeMenu)}>
+        {current.mode === 'visual' ? <Pencil size={15}/> : <Code2 size={16}/>}<span>{current.mode === 'visual' ? 'Editing' : 'MDX source'}</span><ChevronDown size={12}/>
+      </button>
+      {modeMenu && <div className="context-menu mode-menu">
+        <button disabled={!isPage(current.path)} onClick={() => setMode('visual')}><Pencil size={15}/>Visual editing{current.mode === 'visual' && <Check size={14}/>}</button>
+        <button onClick={() => setMode('source')}><Code2 size={16}/>MDX source{current.mode === 'source' && <Check size={14}/>}</button>
+      </div>}
+    </div>
+    {isPage(current.path) && <button type="button" className="download-button" title="Download PDF" aria-label="Download PDF" aria-busy={exporting} disabled={exporting} onClick={() => void downloadPdf(current.path)}>
+      {exporting ? <LoaderCircle className="spin" size={14}/> : <Download size={14}/>}<span>{exporting ? 'Preparing…' : 'Download PDF'}</span>
+    </button>}
+    <span className="topbar-divider"/>
+    <IconButton label="Page options" onClick={() => setContext({
+      entry: all.find(entry => entry.path === current.path) || { path: current.path, name: basename(current.path), directory: false },
+      x: window.innerWidth - 222, y: 90,
+    })}><Ellipsis size={18}/></IconButton>
+  </>;
+
+  function contextMenu({ entry: { path, name, directory }, x, y }: NonNullable<typeof context>) { return <div className="context-menu" style={{ left: x, top: y }}>
+    <div className="menu-heading">{name}</div>
+    {directory && <>
+      <button onClick={() => startCreate(false, path)}><FilePlus2 size={15}/>New page</button>
+      <button onClick={() => startCreate(true, path)}><FolderPlus size={15}/>New folder</button>
+    </>}
+    {!directory && isPage(path) && <><button disabled={exporting} onClick={() => void downloadPdf(path)}><Download size={15}/>Download PDF</button><hr/></>}
+    {path ? <>
+      {native && <button onClick={() => void showInFinder(path)}><FinderIcon/>Show in Finder</button>}
+      <button onClick={() => startMove(path)}><Pencil size={15}/>Rename</button>
+      <button onClick={() => startMove(path)}><Move size={15}/>Move to…</button>
+      <hr/>
+      <button className="danger-text" onClick={() => { dismissMobileSidebar(); files.startDelete(path); setContext(null); }}><Trash2 size={15}/>Delete</button>
+    </> : <>
+      <button onClick={() => void chooseFolder()}><FolderOpen size={15}/>Open another folder</button>
+      <button onClick={openSettings}><Settings2 size={15}/>Editor settings</button>
+      {files.lastDeleted?.root === root.current && <button onClick={() => { setContext(null); void files.restore(files.lastDeleted!.id); }}><RotateCcw size={15}/>Restore last deletion</button>}
+    </>}
+  </div>; }
+
+  return <div className={'app' + (native ? ' native' : '') + (sidebar ? '' : ' sidebar-hidden')}
+    style={{ '--sidebar-width': sidebarSize.width + 'px' } as CSSProperties}>
+    {compact && sidebar && <button className="sidebar-backdrop" aria-label="Close sidebar" tabIndex={-1} onClick={closeSidebar}/>}
+    {sidebarPanel}
+    <main className="workspace" inert={compact && sidebar}>
+      {tabStrip}
       <header className="document-topbar">
-        <div className="document-location"><IconButton label={sidebar?'Hide sidebar':'Show sidebar'} onClick={()=>setSidebar(!sidebar)}><PanelLeft size={17}/></IconButton>{current&&<><span className="path-label">{current.path}</span><span className={'save-status '+(current.status==='missing'?'conflict':current.status)}>{current.status==='saving'?<LoaderCircle className="spin" size={12}/>:current.status==='saved'?<Check size={12}/>:['error','conflict','missing'].includes(current.status)?<AlertCircle size={12}/>:<span className="unsaved-dot"/>}{({saved:'Saved',modified:'Unsaved',saving:'Saving',conflict:'Conflict',error:'Save failed',missing:'Deleted on disk'})[current.status]}</span></>}</div>
-        <div className="document-controls">{current&&<><div className="mode-anchor"><button className="mode-button" aria-label="Editing mode" aria-expanded={modeMenu} onClick={()=>setModeMenu(!modeMenu)}>{current.mode==='visual'?<Pencil size={15}/>:<Code2 size={16}/>}<span>{current.mode==='visual'?'Editing':'MDX source'}</span><ChevronDown size={12}/></button>{modeMenu&&<div className="context-menu mode-menu"><button disabled={!mdx(current.path)} onClick={()=>setMode('visual')}><Pencil size={15}/>Visual editing{current.mode==='visual'&&<Check size={14}/>}</button><button onClick={()=>setMode('source')}><Code2 size={16}/>MDX source{current.mode==='source'&&<Check size={14}/>}</button></div>}</div><span className="topbar-divider"/><IconButton label="Page options" onClick={()=>setContext({entry:all.find(e=>e.path===current.path)||{path:current.path,name:basename(current.path),directory:false},x:window.innerWidth-222,y:90})}><Ellipsis size={18}/></IconButton></>}</div>
+        <div className="document-location">
+          <button type="button" className="icon-button" ref={sidebarToggle} aria-label={sidebar ? 'Hide sidebar' : 'Show sidebar'}
+            aria-expanded={sidebar} aria-controls="workspace-sidebar" onClick={() => setSidebar(!sidebar)}><PanelLeft size={17}/></button>
+          {current && <><span className="path-label">{current.path}</span><SaveStatus status={current.status}/></>}
+        </div>
+        <div className="document-controls">{pageControls}</div>
       </header>
-      {current?.status==='conflict'&&<div className="conflict-banner"><AlertCircle size={16}/><span>This file changed on disk. Your edits are safe.</span><button onClick={()=>resolveConflict(false)}>Use disk version</button><button onClick={()=>resolveConflict(true)}>Keep my edits</button></div>}
-      {current?.status==='missing'&&<div className="conflict-banner"><AlertCircle size={16}/><span>This page was deleted or moved outside Inkdive. Its text is still here.</span><button onClick={()=>discardMissing(current.path)}>{unsaved(current)?'Discard edits':'Close page'}</button><button onClick={()=>void saveMissing(current)}>Save it again</button></div>}
-      {current?.status==='error'&&<div className="conflict-banner error"><AlertCircle size={16}/><span>{current.error}</span><button onClick={()=>void saveDoc(current.path)}>Retry save</button></div>}
-      <div className="editor-scroll">{tabs.map(tab=><Pane key={tab.path} tab={tab} active={tab.path===active} handleVisibility={handleVisibility} onChange={source=>patch(tab.path,t=>({...t,source,status:t.status==='conflict'||t.status==='missing'?t.status:source===t.saved?'saved':'modified',error:undefined}))} onMode={mode=>patch(tab.path,t=>({...t,mode}))}/>)}
-      {!current&&<div className="empty-workspace"><BookOpen size={34} strokeWidth={1}/><h1>A little room to write.</h1><p>Open a page from your sidebar, or start with a new one.</p><button className="primary-button" onClick={()=>startCreate()}><Plus size={16}/>New page</button><button className="quiet-button" onClick={()=>void chooseFolder()}>Open a folder <ArrowUpRight size={14}/></button></div>}
+      {current && <DocumentBanner tab={current} documents={documents}/>}
+      <div className="editor-scroll">
+        {tabs.map(tab => <Pane key={tab.path} tab={tab} active={tab.path === active} handleVisibility={handleVisibility}
+          onChange={source => documents.edit(tab.path, source)} onMode={mode => documents.setMode(tab.path, mode)}/>)}
+        {!current && <div className="empty-workspace">
+          <BookOpen size={34} strokeWidth={1}/>
+          <h1>A little room to write.</h1>
+          <p>Open a page from your sidebar, or start with a new one.</p>
+          <button className="primary-button" onClick={() => startCreate()}><Plus size={16}/>New page</button>
+          <button className="quiet-button" onClick={() => void chooseFolder()}>Open a folder <ArrowUpRight size={14}/></button>
+        </div>}
       </div>
     </main>
-    {context&&<div className="context-menu" style={{left:context.x,top:context.y}}><div className="menu-heading">{context.entry.name}</div>
-      {context.entry.directory&&<><button onClick={()=>startCreate(false,context.entry.path)}><FilePlus2 size={15}/>New page</button><button onClick={()=>startCreate(true,context.entry.path)}><FolderPlus size={15}/>New folder</button></>}
-      {context.entry.path&&<><button onClick={()=>startMove(context.entry.path)}><Pencil size={15}/>Rename</button><button onClick={()=>startMove(context.entry.path)}><Move size={15}/>Move to…</button><hr/><button className="danger-text" onClick={()=>{setDialog({kind:'delete',path:context.entry.path,value:''});setContext(null);}}><Trash2 size={15}/>Delete</button></>}
-      {!context.entry.path&&<><button onClick={()=>void chooseFolder()}><FolderOpen size={15}/>Open another folder</button><button onClick={openSettings}><Settings2 size={15}/>Editor settings</button>{lastDeleted?.root===rootRef.current&&<button onClick={()=>{setContext(null);void restore(lastDeleted.id);}}><RotateCcw size={15}/>Restore last deletion</button>}</>}
+    {context && !(compact && sidebar) && contextMenu(context)}
+    {search && <SearchDialog files={all} onOpen={path => void openFile(path)} onClose={() => setSearch(false)}/>}
+    {files.action && <FileDialog action={files.action} working={files.working} workspace={workspace?.name} onChange={files.change} onSubmit={files.submit} onClose={files.close}/>}
+    {settingsOpen && <EditorSettings settings={handleVisibility} onToggle={key => setHandleVisibility(previous => toggleHandleVisibility(previous, key))} onClose={closeSettings}/>}
+    {closeWarning && <div className="modal-backdrop">
+      <div ref={closeDialog} className="file-dialog" role="dialog" aria-modal="true" aria-label="Unsaved edits">
+        <h2>Some edits still need your attention.</h2>
+        <p>Resolve save conflicts before closing. Your current drafts are also kept for recovery.</p>
+        <footer>
+          <button className="quiet-button" onClick={() => { if (native) void getCurrentWindow().destroy(); }}>Close and recover later</button>
+          <button data-dialog-focus className="primary-button" onClick={() => setCloseWarning(false)}>Keep editing</button>
+        </footer>
+      </div>
     </div>}
-    {search&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSearch(false);}}><div className="search-dialog" role="dialog" aria-modal="true" aria-label="Search files"><div className="search-field"><Search size={19}/><input autoFocus placeholder="Search your pages…" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&results[0])void openFile(results[0].path);}}/><kbd>esc</kbd></div><div className="search-results">{results.slice(0,30).map(e=><button key={e.path} onClick={()=>void openFile(e.path)}><FileText size={17}/><span>{e.name.replace(/\.mdx?$/,'')}<small>{parent(e.path)||'Documentation'}</small></span><ArrowUpRight size={14}/></button>)}{!results.length&&<p>No pages found.</p>}</div><footer><Command size={12}/>K to search · Enter to open</footer></div></div>}
-    {dialog&&<div className="modal-backdrop"><form className="file-dialog" role="dialog" aria-modal="true" aria-label={dialog.kind==='delete'?'Delete item':dialog.kind==='move'?'Rename or move':dialog.kind==='folder'?'New folder':'New page'} onSubmit={submit}><div className="dialog-heading"><h2>{dialog.kind==='delete'?'Delete '+basename(dialog.path)+'?':dialog.kind==='move'?(dialog.plan?'Review this move':'Rename or move'):dialog.kind==='folder'?'New folder':'New page'}</h2><IconButton label="Cancel" onClick={()=>{if(!busy)setDialog(null);}}><X size={18}/></IconButton></div>
-      {dialog.kind==='delete'?<p>This item will move to your workspace’s recovery folder. You can restore the last deletion from Workspace options.</p>:<label className="path-input-label">Path inside {workspace?.name}<input autoFocus value={dialog.value} disabled={busy||!!dialog.plan} onChange={e=>setDialog({...dialog,value:e.target.value,error:undefined})} onFocus={e=>{if(!dialog.plan)e.currentTarget.select();}} placeholder="guides/new-page.mdx"/></label>}
-      {dialog.plan&&<div className="move-review"><p><strong>{dialog.plan.patches.length} file{dialog.plan.patches.length===1?'':'s'}</strong> will receive reference updates.</p>{dialog.plan.patches.map(p=><div className="review-path" key={p.path}><FileText size={13}/>{p.path}</div>)}{dialog.plan.warnings.length>0&&<div className="review-warnings"><strong>Manual review</strong>{dialog.plan.warnings.map(w=><p key={w}>{w}</p>)}</div>}</div>}
-      {dialog.error&&<p className="dialog-error">{dialog.error}</p>}
-      <footer>{dialog.plan?<button type="button" className="quiet-button" disabled={busy} onClick={()=>setDialog({...dialog,plan:undefined})}><ArrowLeft size={14}/>Back</button>:<button type="button" className="quiet-button" disabled={busy} onClick={()=>setDialog(null)}>Cancel</button>}<button type="submit" className={'primary-button'+(dialog.kind==='delete'?' danger':'')} disabled={busy}>{busy?<LoaderCircle size={15} className="spin"/>:null}{dialog.kind==='delete'?'Delete':dialog.kind==='move'?(dialog.plan?'Move & update references':'Review move'):dialog.kind==='folder'?'Create folder':'Create page'}</button></footer>
-    </form></div>}
-    {settingsOpen&&<EditorSettings settings={handleVisibility} onToggle={key=>setHandleVisibility(previous=>toggleHandleVisibility(previous,key))} onClose={closeSettings}/>}
-    {closeWarning&&<div className="modal-backdrop"><div className="file-dialog" role="dialog" aria-modal="true" aria-label="Unsaved edits"><h2>Some edits still need your attention.</h2><p>Resolve save conflicts before closing. Your current drafts are also kept for recovery.</p><footer><button className="quiet-button" onClick={()=>{if(native)void getCurrentWindow().destroy();}}>Close and recover later</button><button className="primary-button" onClick={()=>setCloseWarning(false)}>Keep editing</button></footer></div></div>}
-    {toast&&<div className="toast" role="status"><Check size={15}/><span>{toast.text}</span>{toast.action&&<button onClick={toast.action}>{toast.actionLabel}</button>}<IconButton label="Dismiss" onClick={()=>setToast(null)}><X size={13}/></IconButton></div>}
+    {toast && <div className="toast" role="status">
+      <Check size={15}/><span>{toast.text}</span>{toast.action && <button onClick={toast.action}>{toast.actionLabel}</button>}
+      <IconButton label="Dismiss" onClick={() => setToast(null)}><X size={13}/></IconButton>
+    </div>}
   </div>;
 }

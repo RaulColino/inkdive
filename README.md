@@ -131,7 +131,11 @@ cd src-tauri && cargo test --lib
 
 | Path | Contents |
 | --- | --- |
-| `src/App.tsx` | Workspace, tabs, saving, and conflicts |
+| `src/App.tsx` | The open folder, menus, shortcuts, and layout |
+| `src/lib/use-documents.ts` | Open pages: saving, conflicts, and recovery drafts |
+| `src/lib/documents.ts` | The rules behind them: what a page becomes after each event |
+| `src/lib/use-file-dialog.ts` | Creating, moving, and deleting files |
+| `src/components/` | File tree, dialogs, search, and settings |
 | `packages/inkdive/` | The editor package, used by the app and by websites |
 | `packages/inkdive/src/engine/` | MDX engine: editor nodes, parsing, and writing source back |
 | `packages/inkdive/src/editor/` | Editor controls, component views, and moving blocks |

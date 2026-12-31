@@ -214,6 +214,11 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
     const close=(e:MouseEvent)=>{if(!(e.target as HTMLElement).closest('.ink-editor-popover,.ink-insert-dock,.ink-format-bar,.ink-block-drag-handle')){setMenu(null);setLinkMode(null);setBlockMenu(null);}};
     window.addEventListener('mousedown',close);return()=>window.removeEventListener('mousedown',close);
   },[]);
+  useEffect(()=>{
+    if(!active)return;
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){setMenu(null);setLinkMode(null);setBlockMenu(null);setSlash(null);}};
+    window.addEventListener('keydown',escape);return()=>window.removeEventListener('keydown',escape);
+  },[active]);
   if(!editor)return null;
   const wordCount=document.source.replace(/---[\s\S]*?---/,'').trim().split(/\s+/).filter(Boolean).length;
   const selection=editor.state.selection,selectedRange=selectedBlockRange(editor.state);
@@ -263,7 +268,7 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
       </div>
       </div>
       <Layer theme={theme}>
-      {(linkMode||canFormat&&!selecting)&&<SelectionPopover editor={editor}>
+      {(linkMode||canFormat&&!selecting&&(!menu||menu==='style'))&&<SelectionPopover editor={editor}>
       {!linkMode&&<div className="ink-format-bar" role="toolbar" aria-label="Formatting">
         {handleVisibility.options&&selectedRange&&<><BlockGrip editor={editor} range={selectedRange} label="Move selected blocks" className="ink-toolbar-block-grip" onOptions={showBlockOptions} onMoveStart={()=>setBlockMenu(null)}/><i/></>}
         <div className="ink-toolbar-menu-anchor"><button type="button" className="ink-text-style" onMouseDown={e=>e.preventDefault()} onClick={()=>setMenu(menu==='style'?null:'style')}>{editor.isActive('heading',{level:1})?'Heading 1':editor.isActive('heading',{level:2})?'Heading 2':editor.isActive('heading',{level:3})?'Heading 3':'Body'}<ChevronDown size={12}/></button>

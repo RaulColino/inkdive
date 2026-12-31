@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
 import { afterEach, expect, it } from 'vitest';
-import { editorOf, render, typeAt, wait } from '../test/dom';
+import { click, editorOf, render, typeAt, wait } from '../test/dom';
 import { DocumentEditor } from './DocumentEditor';
 import type { EditorDocument } from './DocumentEditor';
 import { HandleFade } from './HandleFade';
@@ -79,6 +79,32 @@ it('offers only formatting that Markdown can store', async () => {
   const tools = [...document.querySelectorAll('.ink-format-bar .ink-tool-button')].map(b => b.getAttribute('aria-label')!);
   expect(tools.length).toBeGreaterThan(4);
   expect(tools.some(label => label.startsWith('Underline'))).toBe(false);
+});
+it('keeps insert menus clear of the selected-text toolbar', async () => {
+  const host = await open(page);
+  await act(async () => { editorOf(host).commands.setTextSelection({ from: 10, to: 14 }); });
+  expect(document.querySelector('[aria-label="Formatting"]')).not.toBeNull();
+  await click(host.querySelector('[aria-label="Insert block"]'));
+  expect(host.querySelector('[role="menu"]')?.textContent).toContain('Heading 1');
+  expect(document.querySelector('[aria-label="Formatting"]')).toBeNull();
+  await click(host.querySelector('[aria-label="Insert block"]'));
+  expect(document.querySelector('[aria-label="Formatting"]')).not.toBeNull();
+});
+it('dismisses toolbar menus and the link editor with Escape without changing the page', async () => {
+  const host = await open(page);
+  const escape = async () => act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+  for (const label of ['Insert block', 'List', 'More tools']) {
+    await click(host.querySelector(`[aria-label="${label}"]`));
+    expect(host.querySelector('.ink-editor-popover')).not.toBeNull();
+    await escape();
+    expect(host.querySelector('.ink-editor-popover')).toBeNull();
+  }
+  await act(async () => { editorOf(host).commands.setTextSelection({ from: 10, to: 14 }); });
+  await click(document.querySelector('[aria-label="Link"]'));
+  expect(document.querySelector('[aria-label="Link URL"]')).not.toBeNull();
+  await escape();
+  expect(document.querySelector('[aria-label="Link URL"]')).toBeNull();
+  expect(tab.source).toBe(page);
 });
 it('shows the language of a code block even when it is not in the list', async () => {
   const host = await open('```ts\nlet a;\n```\n');

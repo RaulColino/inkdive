@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Layer } from '../editor/layer';
 import type { Theme } from '../editor/layer';
+import { ViewContext } from '../editor/view-context';
 import { frameAddress, listen, send, SANDBOX } from './protocol';
 import { cleanXml } from './xml';
 
@@ -9,6 +10,7 @@ const SETTLE = 450;
 
 /** draw.io in a dialog. Every change goes to the page at once, so closing the window loses nothing. */
 export function DiagramEditor({ address, dark, theme, value, onChange, onClose }: { address: string; dark: boolean; theme: Theme; value: string; onChange: (xml: string) => void; onClose: () => void }) {
+  const { labels } = useContext(ViewContext);
   const dialog = useRef<HTMLDialogElement>(null), frame = useRef<HTMLIFrameElement>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'failed' | 'closing'>('loading');
   const [src] = useState(() => frameAddress(address, dark));
@@ -50,12 +52,12 @@ export function DiagramEditor({ address, dark, theme, value, onChange, onClose }
     const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
     void Promise.all([pause(SETTLE), Promise.race([answered, pause(1500)])]).then(() => latest.current.onClose());
   };
-  return <Layer theme={theme}><dialog ref={dialog} className={'ink-diagram-dialog' + (state === 'closing' ? ' ink-closing' : '')} aria-label="Edit diagram" onCancel={event => { event.preventDefault(); finish(); }}>
+  return <Layer theme={theme}><dialog ref={dialog} className={'ink-diagram-dialog' + (state === 'closing' ? ' ink-closing' : '')} aria-label={labels.editDiagram} onCancel={event => { event.preventDefault(); finish(); }}>
     {/* In the Mac app, this moves the window. It has no effect in a website. */}
-    <header data-tauri-drag-region="deep"><strong>Edit diagram</strong><span>Changes appear on the page as you draw.</span><button type="button" className="ink-primary-button" onClick={finish}>Done</button></header>
+    <header data-tauri-drag-region="deep"><strong>{labels.editDiagram}</strong><span>{labels.editDiagramHint}</span><button type="button" className="ink-primary-button" onClick={finish}>{labels.done}</button></header>
     <div className="ink-diagram-frame">
       <iframe ref={frame} src={src} sandbox={SANDBOX} title="draw.io"/>
-      {(state === 'loading' || state === 'failed') && <div className="ink-diagram-wait" role="status">{state === 'loading' ? 'Opening draw.io…' : 'draw.io could not be opened from ' + new URL(src).host + '.'}</div>}
+      {(state === 'loading' || state === 'failed') && <div className="ink-diagram-wait" role="status">{state === 'loading' ? labels.openingDrawio : labels.drawioUnreachable(new URL(src).host)}</div>}
     </div>
   </dialog></Layer>;
 }

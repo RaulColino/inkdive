@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import type { BlockRange } from './block-ranges';
 import type { FocusedBlockAnchor } from './use-focused-block';
 import { BlockGrip } from './BlockGrip';
+import { ViewContext } from './view-context';
 
 export function FocusedBlockHandle({ editor, anchor, onOptions, onMoveStart }: {
   editor: Editor;
@@ -10,6 +11,7 @@ export function FocusedBlockHandle({ editor, anchor, onOptions, onMoveStart }: {
   onOptions: (range: BlockRange, button: HTMLButtonElement) => void;
   onMoveStart: () => void;
 }) {
+  const { labels } = useContext(ViewContext);
   const [present, setPresent] = useState<FocusedBlockAnchor | null>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -27,6 +29,6 @@ export function FocusedBlockHandle({ editor, anchor, onOptions, onMoveStart }: {
   if (!present) return null;
   return <div className={'ink-focused-block-handle ink-handle-fade' + (visible ? ' ink-is-visible' : '')}
     aria-hidden={!visible} style={{ left: present.left, top: present.top }}>
-    <BlockGrip editor={editor} range={present.range} label="Move focused block" onOptions={onOptions} onMoveStart={onMoveStart}/>
+    <BlockGrip editor={editor} range={present.range} label={labels.moveFocusedBlock} onOptions={onOptions} onMoveStart={onMoveStart}/>
   </div>;
 }

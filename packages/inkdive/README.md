@@ -145,6 +145,32 @@ If your site has a content security policy, allow the address in `frame-src`, an
 
 Without the `drawio` prop, nothing is loaded and diagrams stay in the page as they are. Your published pages need their own way to show these blocks.
 
+## Another language
+
+The editor is in English, and Spanish is included:
+
+```tsx
+// src/components/Editor.tsx
+import { InkdiveEditor, labelsEs } from 'inkdive';
+import 'inkdive/styles.css';
+
+export default function Editor({ path }: { path: string }) {
+  return <InkdiveEditor sync={{ path }} labels={labelsEs} drawio="https://embed.diagrams.net/?lang=es" />;
+}
+```
+
+In Astro, set `labels` in this component and not in the `.astro` file, because some of the texts are functions. draw.io has its own texts, so its language is part of its address.
+
+Texts that you leave out are in English, so you can also change only a few:
+
+```tsx
+<InkdiveEditor labels={{ saved: 'Published', imageNotFound: path => `There is no image at ${path}.` }} />
+```
+
+To add a language, translate `defaultLabels` into an object with the type `EditorLabels`. TypeScript then tells you if a text is missing.
+
+The names of components, and the text they start with, come from their descriptions. To translate that text in a built-in component, describe it again in `components` with your own `template`. Messages from the MDX parser and the dev server are in English.
+
 ## Props
 
 | Prop | |
@@ -160,6 +186,7 @@ Without the `drawio` prop, nothing is loaded and diagrams stay in the page as th
 | `drawio` | Shows and edits diagrams. `true`, or the address of your own copy of draw.io |
 | `theme` | `auto`, `light`, or `dark`. `auto` follows the system, not your site’s own switch |
 | `handles` | `{ hover, options, focused }`: where the handle for moving blocks appears |
+| `labels` | Texts of the editor, such as `labelsEs` for Spanish. Those you leave out are in English |
 | `className`, `style` | For the outer element |
 
 ## Styles

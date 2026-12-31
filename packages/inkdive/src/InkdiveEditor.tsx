@@ -6,6 +6,8 @@ import type { HandleVisibility } from './editor/handles';
 import type { Theme } from './editor/layer';
 import { createEngine, defaultEngine } from './engine';
 import type { ComponentSpec } from './engine';
+import { resolveLabels } from './labels';
+import type { EditorLabels } from './labels';
 import { Session } from './session';
 import type { SaveStatus, Store } from './session';
 import { fileStore, syncImage } from './sync/client';
@@ -37,19 +39,21 @@ export interface InkdiveEditorProps {
   theme?: Theme;
   /** Where the handle for moving blocks appears. */
   handles?: Partial<HandleVisibility>;
+  /** Texts in another language, such as `labelsEs`. Those you leave out are in English. */
+  labels?: Partial<EditorLabels>;
   className?: string;
   style?: CSSProperties;
 }
-const labels: Record<SaveStatus, string> = { loading: 'Loading', saved: 'Saved', modified: 'Unsaved', saving: 'Saving', conflict: 'Conflict', missing: 'Deleted', error: 'Not saved' };
+const statusText = (labels: EditorLabels): Record<SaveStatus, string> => ({ loading: labels.loading, saved: labels.saved, modified: labels.unsaved, saving: labels.saving, conflict: labels.conflict, missing: labels.deleted, error: labels.notSaved });
 
-function LoadedEditor({ defaultValue = '', value, onChange, onSave, sync, saveDelay, components, resolveImage, drawio, theme = 'auto', handles }: InkdiveEditorProps) {
-  const latest = useRef({ onChange, onSave });
-  latest.current = { onChange, onSave };
+function LoadedEditor({ defaultValue = '', value, onChange, onSave, sync, saveDelay, components, resolveImage, drawio, theme = 'auto', handles, labels }: InkdiveEditorProps & { labels: EditorLabels }) {
+  const latest = useRef({ onChange, onSave, labels });
+  latest.current = { onChange, onSave, labels };
   const [engine] = useState(() => components?.length ? createEngine(components) : defaultEngine);
   const [mode, setMode] = useState<'visual' | 'source'>('visual');
   const path = sync?.path, url = sync?.url, saves = !!sync || !!onSave;
   const session = useMemo(() => {
-    const store: Store = path !== undefined ? fileStore({ path, url }) : { write: source => latest.current.onSave?.(source) };
+    const store: Store = path !== undefined ? fileStore({ path, url }, () => latest.current.labels.syncUnavailable) : { write: source => latest.current.onSave?.(source) };
     return new Session(store, path !== undefined ? undefined : value ?? defaultValue, saveDelay);
   }, [path, url]);
   const { source, status, error } = useSyncExternalStore(session.subscribe, () => session.state);
@@ -81,7 +85,7 @@ function LoadedEditor({ defaultValue = '', value, onChange, onSave, sync, saveDe
   };
   const loadImage = useCallback((src: string) => resolveImage ? resolveImage(src) : path !== undefined ? syncImage({ path, url })(src) : src, [resolveImage, path, url]);
   if (status === 'loading' || (status === 'error' && !source && sync)) {
-    return <div className="inkdive ink-embedded" data-theme={theme}><div className="ink-loading" role="status">{error || 'Loading'}</div></div>;
+    return <div className="inkdive ink-embedded" data-theme={theme}><div className="ink-loading" role="status">{error || labels.loading}</div></div>;
   }
   const problem = ['conflict', 'missing', 'error'].includes(status);
   return <div onKeyDown={event => {
@@ -90,24 +94,24 @@ function LoadedEditor({ defaultValue = '', value, onChange, onSave, sync, saveDe
     void session.save();
   }}>
     {problem && <div className="inkdive" data-theme={theme}><div className="ink-notice" role="alert">
-      <span>{status === 'conflict' ? 'This file was changed by something else. Your edits are still here.' : status === 'missing' ? source ? 'This file was deleted or moved. Its text is still here.' : 'This file does not exist.' : 'Not saved. ' + error}</span>
-      {status === 'conflict' && <><button type="button" onClick={() => session.useDisk()}>Use the other version</button><button type="button" onClick={() => void session.keepMine()}>Keep my edits</button></>}
-      {status === 'missing' && <button type="button" onClick={() => void session.keepMine()}>{source ? 'Save it again' : 'Create it'}</button>}
-      {status === 'error' && <button type="button" onClick={() => void session.save()}>Try again</button>}
+      <span>{status === 'conflict' ? labels.changedElsewhere : status === 'missing' ? source ? labels.fileDeleted : labels.fileMissing : labels.saveFailed(error!)}</span>
+      {status === 'conflict' && <><button type="button" onClick={() => session.useDisk()}>{labels.useOtherVersion}</button><button type="button" onClick={() => void session.keepMine()}>{labels.keepMyEdits}</button></>}
+      {status === 'missing' && <button type="button" onClick={() => void session.keepMine()}>{source ? labels.saveAgain : labels.createFile}</button>}
+      {status === 'error' && <button type="button" onClick={() => void session.save()}>{labels.tryAgain}</button>}
     </div></div>}
-    <DocumentEditor key={path} document={{ path: path ?? 'page.mdx', source, mode }} engine={engine} active embedded theme={theme}
+    <DocumentEditor key={path} document={{ path: path ?? labels.fileName + '.mdx', source, mode }} engine={engine} active embedded theme={theme} labels={labels}
       handleVisibility={resolveHandleVisibility(handles)} loadImage={loadImage} drawio={drawio === true ? 'https://embed.diagrams.net/' : drawio || undefined} onChange={change} onMode={setMode}
-      status={saves && <span className={'ink-status' + (problem ? ' ink-problem' : '')} role="status">{labels[status]}</span>}/>
+      status={saves && <span className={'ink-status' + (problem ? ' ink-problem' : '')} role="status">{statusText(labels)[status]}</span>}/>
   </div>;
 }
 
 /** A visual editor for MDX. Import `inkdive/styles.css` once in your site. */
 export function InkdiveEditor(props: InkdiveEditorProps) {
-  const { className, style, theme = 'auto', ...rest } = props;
+  const { className, style, theme = 'auto', labels: given, ...rest } = props, labels = useMemo(() => resolveLabels(given), [given]);
   // The editor needs a browser, so the server renders a placeholder of the same height.
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   return <div className={className} style={style}>
-    {ready ? <LoadedEditor {...rest} theme={theme}/> : <div className="inkdive ink-embedded" data-theme={theme}><div className="ink-loading">Loading</div></div>}
+    {ready ? <LoadedEditor {...rest} theme={theme} labels={labels}/> : <div className="inkdive ink-embedded" data-theme={theme}><div className="ink-loading">{labels.loading}</div></div>}
   </div>;
 }

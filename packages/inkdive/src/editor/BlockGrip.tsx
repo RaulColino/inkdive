@@ -1,6 +1,8 @@
+import { useContext } from 'react';
 import type { Editor } from '@tiptap/core';
 import type { BlockRange } from './block-ranges';
 import { startPointerBlockDrag } from './block-drag';
+import { ViewContext } from './view-context';
 
 export function SixDots() {
   return <span className="ink-six-dots" aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <i key={index}/>)}</span>;
@@ -14,8 +16,9 @@ export function BlockGrip({ editor, range, label, onOptions, onMoveStart, classN
   onMoveStart?: () => void;
   className?: string;
 }) {
+  const { labels } = useContext(ViewContext);
   return <button type="button" className={'ink-block-grip ' + className} draggable={false} aria-label={label}
-    title="Drag to move · click for options"
+    title={labels.moveHint}
     onPointerDown={event => {
       const button = event.currentTarget;
       if (!startPointerBlockDrag(editor, range, button, event.nativeEvent, { click: () => onOptions(range, button), start: onMoveStart })) event.preventDefault();

@@ -1,5 +1,7 @@
 export { InkdiveEditor } from './InkdiveEditor';
 export type { InkdiveEditorProps } from './InkdiveEditor';
+export { defaultLabels, labelsEs } from './labels';
+export type { EditorLabels } from './labels';
 export type { SyncOptions } from './sync/client';
 export type { ComponentSpec } from './engine';
 export type { HandleVisibility } from './editor/handles';

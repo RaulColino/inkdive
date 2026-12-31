@@ -244,7 +244,9 @@
   .inkdive .ink-component-props{min-width:0;width:280px;max-width:100%;flex-wrap:wrap}
   .inkdive .ink-component-props label{min-width:0;flex-basis:100%}
   .inkdive .ink-bottom{bottom:max(12px,env(safe-area-inset-bottom))}
-  .inkdive .ink-insert-dock{height:54px;padding:4px;max-width:calc(100vw - 16px)}
+  .inkdive .ink-insert-dock{height:54px;padding:4px;width:max-content;max-width:calc(100vw - 16px)}
+  /* Longer in some languages, so it may take two lines. */
+  .inkdive .ink-status{white-space:normal;line-height:1.3}
   .inkdive .ink-dock-hint{display:none}
   .inkdive .ink-tool-button,.inkdive .ink-icon-button,.inkdive .ink-toolbar-block-grip{width:44px;height:44px;flex-shrink:0}
   .inkdive .ink-dock-menu-button{height:44px;min-width:44px;padding:0 5px}

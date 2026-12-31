@@ -195,6 +195,8 @@
 .inkdive .ink-url-popover label{flex:1;font-size:10px;display:flex;flex-direction:column;gap:6px;color:var(--ink-soft)}
 .inkdive .ink-url-popover input{width:100%;background:var(--ink-input);border:1px solid var(--ink-line-strong);border-radius:5px;padding:7px;font-size:12px}
 .inkdive .ink-url-popover button{width:auto}
+.inkdive .ink-image-popover{flex-wrap:wrap;row-gap:12px}
+.inkdive .ink-image-popover label{flex:1 1 100%}
 .inkdive .ink-primary-button{background:var(--ink-button)!important;color:var(--ink-button-text)!important;border-radius:6px;padding:8px 13px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:500}
 
 /* Saving */

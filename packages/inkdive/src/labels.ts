@@ -100,6 +100,9 @@ export interface EditorLabels {
   /** Name of the same field, for screen readers. */
   imageUrl: string;
   imageExample: string;
+  imageDescription: string;
+  /** Says who the description is for, below its field. */
+  imageDescriptionHint: string;
   apply: string;
   cancel: string;
 
@@ -220,6 +223,8 @@ export const defaultLabels: EditorLabels = {
   imageAddress: 'Image path or URL',
   imageUrl: 'Image URL',
   imageExample: './images/example.png',
+  imageDescription: 'Description',
+  imageDescriptionHint: 'For people who cannot see the image. Optional.',
   apply: 'Apply',
   cancel: 'Cancel',
 
@@ -333,6 +338,8 @@ export const labelsEs: EditorLabels = {
   imageAddress: 'Ruta o URL de la imagen',
   imageUrl: 'URL de la imagen',
   imageExample: './imagenes/ejemplo.png',
+  imageDescription: 'Descripción',
+  imageDescriptionHint: 'Para quienes no pueden ver la imagen. Opcional.',
   apply: 'Aplicar',
   cancel: 'Cancelar',
 

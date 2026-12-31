@@ -1,5 +1,5 @@
-import { useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor } from '@tiptap/react';
 import type { NodeViewProps } from '@tiptap/react';
 import type { Editor, JSONContent } from '@tiptap/core';
@@ -176,7 +176,7 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
   const labelsRef=useRef(labels);labelsRef.current=labels;
   const [,refresh]=useReducer(v=>v+1,0);
   const [error,setError]=useState(initial||!mdxFile?'':labels.sourceOnly);
-  const [menu,setMenu]=useState<string|null>(null),[slash,setSlash]=useState<Slash|null>(null),[url,setUrl]=useState('');
+  const [menu,setMenu]=useState<string|null>(null),[slash,setSlash]=useState<Slash|null>(null),[url,setUrl]=useState(''),[alt,setAlt]=useState(''),altHint=useId();
   const slashRef=useRef(slash);slashRef.current=slash;
   const hoveredBlock=useRef(-1);
   const [hoveredPosition,setHoveredPosition]=useState(-1);
@@ -247,7 +247,9 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
   const run=(action:Action)=>{setMenu(null);action.run(editor);};
   const actionList=(ids:string[])=>actions.filter(a=>ids.includes(a.id)).map(a=><button type="button" role="menuitem" key={a.id} onMouseDown={e=>e.preventDefault()} onClick={()=>run(a)}>{a.icon}<span>{a.label}</span></button>);
   const componentNames=[...engine.specs.values()].filter(spec=>spec.template).map(spec=>spec.name);
-  const setLink=()=>{if(linkMode==='image')editor.chain().focus().setImage({src:url,alt:''}).run();else if(url)editor.chain().focus().extendMarkRange('link').setLink({href:url}).run();else editor.chain().focus().unsetLink().run();setLinkMode(null);setUrl('');};
+  const setLink=()=>{if(linkMode==='image')editor.chain().focus().setImage({src:url,alt:alt.trim()}).run();else if(url)editor.chain().focus().extendMarkRange('link').setLink({href:url}).run();else editor.chain().focus().unsetLink().run();setLinkMode(null);setUrl('');setAlt('');};
+  // While a word of a description is being composed, as in Japanese, Enter only accepts that word.
+  const linkKeys=(e:ReactKeyboardEvent)=>{if(e.key==='Enter'&&!(linkMode==='image'&&e.nativeEvent.isComposing)){e.preventDefault();setLink();}if(e.key==='Escape')setLinkMode(null);};
   const visual=active&&document.mode==='visual'&&!error;
   return <ViewContext.Provider value={{source:()=>onMode('source'),loadImage,drawio,theme,labels}}><div className={'inkdive'+(embedded?' ink-embedded':'')} data-theme={theme}>
     <div className="ink-document-content" hidden={document.mode!=='visual'}>
@@ -272,7 +274,7 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
       <div className="ink-bottom">
       <div className="ink-insert-dock" role="toolbar" aria-label={labels.insertTools}>
         {button(labels.insertTable,<Table2 size={17}/>,()=>run(actions.find(a=>a.id==='table')!))}
-        {button(labels.insertImage,<ImagePlus size={17}/>,()=>{setUrl('');setLinkMode('image');})}
+        {button(labels.insertImage,<ImagePlus size={17}/>,()=>{setUrl('');setAlt('');setLinkMode('image');})}
         <div className="ink-toolbar-menu-anchor"><button type="button" className={'ink-dock-menu-button'+(menu==='list'?' ink-active':'')} aria-label={labels.list} title={labels.lists} onMouseDown={e=>e.preventDefault()} onClick={()=>setMenu(menu==='list'?null:'list')}><List size={18}/><ChevronDown size={10}/></button>
           {menu==='list'&&<div className="ink-editor-popover ink-bottom-menu" role="menu">{actionList(['bulletedList','numberedList','checklist'])}</div>}</div>
         <i/>
@@ -297,7 +299,7 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
         {button(labels.bulletedList,<List size={16}/>,()=>editor.chain().focus().toggleBulletList().run(),editor.isActive('bulletList'))}
         {button(labels.link,<Link2 size={16}/>,()=>{setUrl(editor.getAttributes('link').href || '');setLinkMode('link');},editor.isActive('link'))}
       </div>}
-    {linkMode&&<div className="ink-editor-popover ink-url-popover"><label>{linkMode==='image'?labels.imageAddress:labels.linkDestination}<input autoFocus aria-label={linkMode==='image'?labels.imageUrl:labels.linkUrl} placeholder={linkMode==='image'?labels.imageExample:labels.linkExample} value={url} onChange={e=>setUrl(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();setLink();}if(e.key==='Escape')setLinkMode(null);}}/></label><button type="button" className="ink-primary-button" onClick={setLink}>{labels.apply}</button><button type="button" className="ink-icon-button" aria-label={labels.cancel} onClick={()=>setLinkMode(null)}><X size={14}/></button></div>}
+    {linkMode&&<div className={'ink-editor-popover ink-url-popover'+(linkMode==='image'?' ink-image-popover':'')}><label>{linkMode==='image'?labels.imageAddress:labels.linkDestination}<input autoFocus aria-label={linkMode==='image'?labels.imageUrl:labels.linkUrl} placeholder={linkMode==='image'?labels.imageExample:labels.linkExample} value={url} onChange={e=>setUrl(e.target.value)} onKeyDown={linkKeys}/></label>{linkMode==='image'&&<label>{labels.imageDescription}<input aria-label={labels.imageDescription} aria-describedby={altHint} value={alt} onChange={e=>setAlt(e.target.value)} onKeyDown={linkKeys}/><span id={altHint}>{labels.imageDescriptionHint}</span></label>}<button type="button" className="ink-primary-button" onClick={setLink}>{labels.apply}</button><button type="button" className="ink-icon-button" aria-label={labels.cancel} onClick={()=>setLinkMode(null)}><X size={14}/></button></div>}
       </SelectionPopover>}
       <FocusedBlockHandle editor={editor} anchor={focusedAnchor} onOptions={showBlockOptions} onMoveStart={()=>setBlockMenu(null)}/>
       {blockMenu&&<div className="ink-editor-popover ink-block-actions" role="menu" style={{left:blockMenu.x,top:blockMenu.y}}>

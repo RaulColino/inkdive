@@ -127,6 +127,10 @@ const components: ComponentSpec[] = [
 
 Other attributes are kept as they are.
 
+## Images
+
+To insert an image, people give its address and a description, which are saved as `![description](address)`. Screen readers read the description to people who cannot see the image. It is optional.
+
 ## Diagrams
 
 Diagrams made with [draw.io](https://www.drawio.com) are code blocks with the language `drawio` that hold the drawing as text. The draw.io extension for VS Code uses the same format. To show and edit them:

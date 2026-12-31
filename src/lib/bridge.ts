@@ -26,6 +26,18 @@ function tree(): Entry[] {
   return build('');
 }
 export const bridge = {
+  async showInFinder(path: string): Promise<void> {
+    if (!native) throw new Error('Show in Finder is available in the Inkdive desktop app.');
+    return invoke('show_in_finder', { path });
+  },
+  async downloadPdf(name: string, pdf: Blob): Promise<boolean> {
+    if (native) return invoke('export_pdf', { name, data: Array.from(new Uint8Array(await pdf.arrayBuffer())) });
+    const url = URL.createObjectURL(pdf), link = document.createElement('a');
+    link.href = url; link.download = name;
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return true;
+  },
   async openRoot(root:string): Promise<Workspace> { return invoke('open_workspace',{root}); },
   /** Falls back to the samples, and says why, when the previous project cannot be opened. */
   async openLast(): Promise<{workspace:Workspace;unavailable?:{root:string;reason:unknown}}> {

@@ -3,6 +3,7 @@ use notify::{RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::{Component, Path, PathBuf}, sync::Mutex, time::{SystemTime, UNIX_EPOCH}};
 use tauri::{http, Emitter, Manager};
+use tauri_plugin_dialog::DialogExt;
 
 type Result<T> = std::result::Result<T, String>;
 #[derive(Default)]
@@ -216,6 +217,26 @@ fn read_file(path: String, state: tauri::State<AppState>) -> Result<DiskFile> {
     if fs::metadata(&file).map_err(err)?.len() > 5_000_000 { return Err("This file is larger than the editor's 5 MB text limit.".into()); }
     Ok(DiskFile { path, content: fs::read_to_string(file).map_err(err)? })
 }
+/// Finder receives a validated path as one argument; filenames are never interpreted by a shell.
+fn finder_command(root: &Path, path: &str) -> Result<std::process::Command> {
+    let target = path_in(root, path, true)?;
+    let mut command = std::process::Command::new("/usr/bin/open");
+    command.arg("-R").arg(target);
+    Ok(command)
+}
+#[tauri::command]
+async fn show_in_finder(path: String, state: tauri::State<'_, AppState>) -> Result<()> {
+    let mut command = {
+        let store = state.0.lock().map_err(err)?;
+        finder_command(&active(&store)?, &path)?
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let output = command.output().map_err(err)?;
+        if output.status.success() { return Ok(()); }
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(if detail.is_empty() { "Finder could not be opened.".into() } else { detail })
+    }).await.map_err(err)?
+}
 #[tauri::command]
 fn write_file(path: String, content: String, expected: String, state: tauri::State<AppState>) -> Result<()> {
     let store = state.0.lock().map_err(err)?; checked_write(&active(&store)?, &path, &content, &expected)
@@ -288,6 +309,18 @@ fn image_data(path: String, state: tauri::State<AppState>) -> Result<String> {
     Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(fs::read(target).map_err(err)?)))
 }
 #[tauri::command]
+async fn export_pdf(app: tauri::AppHandle, name: String, data: Vec<u8>) -> Result<bool> {
+    if !data.starts_with(b"%PDF-") { return Err("The PDF could not be generated.".into()); }
+    tauri::async_runtime::spawn_blocking(move || {
+        let name = Path::new(&name).file_name().and_then(|name| name.to_str()).unwrap_or("document.pdf");
+        let selected = app.dialog().file().set_title("Download PDF").set_file_name(name).add_filter("PDF", &["pdf"]).blocking_save_file();
+        let Some(selected) = selected else { return Ok(false); };
+        let path = selected.into_path().map_err(err)?;
+        fs::write(path, data).map_err(err)?;
+        Ok(true)
+    }).await.map_err(err)?
+}
+#[tauri::command]
 fn sample_path(app: tauri::AppHandle) -> Result<String> {
     let bundled = app.path().resource_dir().map_err(err)?.join("samples");
     if bundled.exists() {
@@ -331,13 +364,26 @@ pub fn run() {
             let folder = context.app_handle().path().resource_dir().map(|folder| folder.join("drawio")).unwrap_or_default();
             drawio_file(&folder, request.uri().path())
         })
-        .invoke_handler(tauri::generate_handler![open_workspace, list_workspace, read_file, write_file, create_entry, move_entry, delete_entry, restore_entry, read_workspace_text, image_data, sample_path])
+        .invoke_handler(tauri::generate_handler![open_workspace, list_workspace, read_file, show_in_finder, write_file, create_entry, move_entry, delete_entry, restore_entry, read_workspace_text, image_data, sample_path, export_pdf])
         .run(tauri::generate_context!()).expect("Inkdive could not start");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn finder_reveals_only_existing_workspace_items_with_literal_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = "notes 'quoted' $(literal).mdx";
+        fs::write(dir.path().join(name), "# Notes").unwrap();
+        let command = finder_command(dir.path(), name).unwrap();
+        assert_eq!(command.get_program(), "/usr/bin/open");
+        assert_eq!(command.get_args().collect::<Vec<_>>(), vec![std::ffi::OsStr::new("-R"), dir.path().canonicalize().unwrap().join(name).as_os_str()]);
+        assert!(finder_command(dir.path(), "missing.mdx").unwrap_err().starts_with("MISSING:"));
+        assert!(finder_command(dir.path(), "../outside.mdx").is_err());
+        assert!(finder_command(dir.path(), "/etc/passwd").is_err());
+        fs::create_dir(dir.path().join("guides")).unwrap();
+        assert!(finder_command(dir.path(), "guides").is_ok());
+    }
     #[test] fn rejects_traversal_and_outside_symlinks() {
         let dir = tempfile::tempdir().unwrap();
         assert!(path_in(dir.path(), "../secret", false).is_err());

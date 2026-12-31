@@ -11,6 +11,7 @@ function add(directory,name,version,license='') {
   notices.push('\n## '+key+(license?' — '+license:'')+'\n\n'+(texts.join('\n\n')||'License: '+license+'\n'));
 }
 const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+add('src/assets/fonts','Bundled fonts (Inter, Gelasio, Noto)','bundled','SIL Open Font License 1.1');
 for(const [directory,pkg] of Object.entries(lock.packages)) {
   // Packages of this repository are linked, and are not third-party.
   if(!directory.startsWith('node_modules/')||pkg.link||pkg.dev||pkg.devOptional)continue;

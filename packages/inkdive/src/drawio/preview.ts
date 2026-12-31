@@ -1,7 +1,8 @@
 import { frameAddress, listen, send, SANDBOX } from './protocol';
 
 export interface Picture { src: string; width: number }
-interface Job { key: string; xml: string; dark: boolean; done: (picture: Picture) => void; fail: (error: Error) => void }
+type Format = 'svg' | 'png';
+interface Job { key: string; xml: string; dark: boolean; format: Format; done: (picture: Picture) => void; fail: (error: Error) => void }
 
 const START = 30_000, DRAW = 15_000, IDLE = 60_000;
 /** Formulas are typeset shortly after a diagram opens. Compressed diagrams do not show whether they have any. */
@@ -17,10 +18,10 @@ class Previews {
   private count = 0;
   constructor(private address: string) {}
 
-  draw(xml: string, dark: boolean): Promise<Picture> {
-    const key = (dark ? 'dark ' : 'light ') + xml, known = this.pictures.get(key);
+  draw(xml: string, dark: boolean, format: Format): Promise<Picture> {
+    const key = format + (dark ? ' dark ' : ' light ') + xml, known = this.pictures.get(key);
     if (known) return known;
-    const picture = new Promise<Picture>((done, fail) => this.queue.push({ key, xml, dark, done, fail }));
+    const picture = new Promise<Picture>((done, fail) => this.queue.push({ key, xml, dark, format, done, fail }));
     if (this.pictures.size > 200) this.pictures.clear();
     this.pictures.set(key, picture);
     // A failure may pass, for example without a connection, so the next request tries again.
@@ -57,7 +58,7 @@ class Previews {
     return this.frame = frame;
   }
 
-  private async picture({ xml, dark }: Job): Promise<Picture> {
+  private async picture({ xml, dark, format }: Job): Promise<Picture> {
     const frame = this.frame || this.open();
     await frame.ready;
     const id = ++this.count;
@@ -68,9 +69,11 @@ class Previews {
     const data = await new Promise<string>((done, fail) => {
       const timer = setTimeout(() => fail(new Error('draw.io did not answer.')), DRAW);
       frame.receive = (event, answered, result) => { if (event === 'export' && answered === id) { clearTimeout(timer); done(result || ''); } };
-      send(frame.element, { action: 'export', format: 'svg', theme: dark ? 'dark' : 'light', id });
+      send(frame.element, { action: 'export', format, theme: dark ? 'dark' : 'light', scale: format === 'png' ? 2 : 1, id });
     });
-    const width = Number(atob(data.split(',')[1] || '').match(/^[^>]*\bwidth="([\d.]+)px"/)?.[1]);
+    const bytes = atob(data.split(',')[1] || '');
+    const width = format === 'svg' ? Number(bytes.match(/^[^>]*\bwidth="([\d.]+)px"/)?.[1])
+      : data.startsWith('data:image/png;base64,') && bytes.length >= 24 ? new DataView(Uint8Array.from(bytes.slice(16, 20), c => c.charCodeAt(0)).buffer).getUint32(0) / 2 : 0;
     if (!(width > 1)) throw new Error('draw.io cannot read this diagram.');
     return { src: data, width };
   }
@@ -96,9 +99,9 @@ class Previews {
 }
 
 const previews = new Map<string, Previews>();
-/** A picture of a diagram, as an SVG that an <img> can show. */
-export function drawPreview(address: string, xml: string, dark: boolean): Promise<Picture> {
+/** SVG for the editor, or a high-resolution PNG for document exports. */
+export function drawPreview(address: string, xml: string, dark: boolean, format: Format = 'svg'): Promise<Picture> {
   const known = previews.get(address) || new Previews(address);
   previews.set(address, known);
-  return known.draw(xml, dark);
+  return known.draw(xml, dark, format);
 }

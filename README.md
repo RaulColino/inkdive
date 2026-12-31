@@ -15,6 +15,7 @@ Inkdive is an early version. Keep your docs in git, or make a copy, before editi
 
 - **Visual and source editing.** Headings, lists, tables, code, images, and the Fumadocs Callout, Cards, and Tabs components. Anything else, such as your own components and footnotes, is kept as source.
 - **Diagrams.** See and edit draw.io diagrams that are stored in the page itself. The editor is included and works offline.
+- **PDF download.** Export the current page with formatted text, images, tables, and diagrams, in the editor's light theme. Choose **Download PDF** in the page toolbar or page options, then choose where to save it.
 - **Your source is preserved.** Editing one block leaves the rest of the file byte for byte the same.
 - **Moves repair links.** Rename or move a page and Inkdive updates links, images, imports, and `meta.json`, after showing you which files will change.
 - **Local and safe.** Your files stay on your Mac. Changes made by git or another editor are detected before Inkdive saves over them.

@@ -2,6 +2,8 @@
 
 A visual editor for [Fumadocs](https://fumadocs.dev) MDX files, for Mac. Write in a clean document view and keep your source exactly as it was everywhere you didn’t edit.
 
+![Inkdive on macOS, with the project's pages in the sidebar and a page open in the visual editor](docs/screenshot.png)
+
 ## Install
 
 **[Download Inkdive.dmg](../../releases/latest/download/Inkdive.dmg)** for Apple Silicon and Intel, on macOS 12 or later.

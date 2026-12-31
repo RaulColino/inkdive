@@ -146,6 +146,10 @@ fn recover(root: &Path) -> Result<bool> {
 
 fn move_transaction(root: &Path, from: &str, to: &str, patches: &[Patch]) -> Result<()> {
     let source = path_in(root, from, true)?;
+    if root.canonicalize().map_err(err)?.join(to).starts_with(&source) {
+        return Err("A folder cannot be moved inside itself.".into());
+    }
+    ensure_parent(root, to)?;
     let destination = path_in(root, to, false)?;
     if destination.exists() && !same_entry(&source, &destination) { return Err("A file or folder already exists at that path.".into()); }
     if destination.starts_with(&source) { return Err("A folder cannot be moved inside itself.".into()); }
@@ -364,6 +368,25 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.path().join("index.mdx")).unwrap(), "[a](b.mdx)");
         assert!(move_transaction(dir.path(), "b.mdx", "c.mdx", &patches).is_err());
         assert!(dir.path().join("b.mdx").exists());
+    }
+    #[test] fn moves_into_new_parent_folders_without_following_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.mdx"), "hello").unwrap();
+        fs::write(dir.path().join("index.mdx"), "[a](a.mdx)").unwrap();
+        let patches = vec![Patch { path: "index.mdx".into(), expected: "[a](a.mdx)".into(), content: "[a](guides/new/a.mdx)".into() }];
+        move_transaction(dir.path(), "a.mdx", "guides/new/a.mdx", &patches).unwrap();
+        assert_eq!(fs::read_to_string(dir.path().join("guides/new/a.mdx")).unwrap(), "hello");
+        assert_eq!(fs::read_to_string(dir.path().join("index.mdx")).unwrap(), "[a](guides/new/a.mdx)");
+        assert!(move_transaction(dir.path(), "guides", "guides/inside/new", &[]).is_err());
+        assert!(!dir.path().join("guides/inside").exists());
+        assert!(move_transaction(dir.path(), "guides/new/a.mdx", "../outside/a.mdx", &[]).is_err());
+        #[cfg(unix)] {
+            let outside = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(outside.path(), dir.path().join("escape")).unwrap();
+            assert!(move_transaction(dir.path(), "guides/new/a.mdx", "escape/new/a.mdx", &[]).is_err());
+            assert!(!outside.path().join("new").exists());
+        }
+        assert!(dir.path().join("guides/new/a.mdx").exists());
     }
     #[test] fn recovers_interrupted_move_without_losing_source() {
         let dir = tempfile::tempdir().unwrap();

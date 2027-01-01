@@ -5,7 +5,7 @@ import { DocumentEditor } from '../editor/DocumentEditor';
 import { DEFAULT_HANDLE_VISIBILITY } from '../editor/handles';
 import { defaultEngine, parse, serialize } from '../engine';
 import { button, click, editorOf, render, wait } from '../test/dom';
-import { closeDrawio, drawDiagram } from '../index';
+import { closeDrawio, drawDiagram, DrawingError, labelsEs } from '../index';
 import { frameAddress } from './protocol';
 import { cleanXml, describe as labels, widthOf } from './xml';
 
@@ -183,6 +183,16 @@ test('draws a diagram as a PNG on white, and closes draw.io when asked', async (
   await expect(drawDiagram(' \n', copy)).rejects.toThrow('This diagram is empty.');
   expect(document.querySelector('iframe')).toBeNull();
   await expect(drawDiagram('broken', copy)).rejects.toThrow('draw.io cannot read this diagram.');
+});
+test('says why there is no PNG in a way that a site can translate', async () => {
+  drawio = fakeDrawio({ unreadable: 'broken' });
+  const copy = `https://drawio.test/${++address}/`, reasons: string[] = [];
+  for (const drawing of ['', 'broken']) {
+    const error = await drawDiagram(drawing, copy).then(() => undefined, (problem: unknown) => problem);
+    expect(error).toBeInstanceOf(DrawingError);
+    reasons.push(labelsEs[(error as DrawingError).reason]);
+  }
+  expect(reasons).toEqual(['Este diagrama está vacío.', 'draw.io no puede leer este diagrama.']);
 });
 test('closing draw.io waits for the pictures that are being drawn', async () => {
   drawio = fakeDrawio();

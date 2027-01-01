@@ -4,7 +4,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DocumentEditor } from './editor/DocumentEditor';
 import { defaultEngine } from './engine';
-import { defaultLabels, InkdiveEditor, labelsEs } from './index';
+import { defaultLabels, drawDiagram, DrawingError, InkdiveEditor, labelsEs } from './index';
 import type { EditorLabels, InkdiveEditorProps } from './index';
 import { button, click, editorOf, render, typeAt, wait } from './test/dom';
 
@@ -158,6 +158,25 @@ it('leaves no text in English, and uses every label', async () => {
   await typeAt(editorOf(host), 1, '2'); look();
   await wait(100); look();
   await act(async () => settle(new Error('404'))); look();
+
+  // Images that upload, and those that do not arrive: the upload fails, returns no path, or loses its place in the page.
+  const uploads: Array<{ done: (path: string) => void; fail: (error: Error) => void }> = [];
+  const pasteImage = async () => {
+    const clipboardData = { files: [new File(['1'], '1.png', { type: 'image/png' })], getData: () => '' };
+    await act(async () => { editorOf(host).view.dom.dispatchEvent(Object.assign(new Event('paste', { bubbles: true, cancelable: true }), { clipboardData })); });
+    await wait(); look();
+  };
+  const finish = async (upload: () => void) => { await act(async () => upload()); await wait(); look(); };
+  await show({ defaultValue: '1\n', uploadImage: () => new Promise<string>((done, fail) => { uploads.push({ done, fail }); }) });
+  await pasteImage(); await finish(() => uploads[0].fail(new Error('404')));
+  await pasteImage(); await finish(() => uploads[1].done(''));
+  await pasteImage(); await act(async () => { editorOf(host).chain().selectAll().deleteSelection().run(); }); await finish(() => uploads[2].done('1.png'));
+  await pasteImage(); await finish(() => uploads[3].done('1.png'));
+  expect(host.querySelector('.ink-prose img')).not.toBeNull();
+  // A site that draws the picture of a diagram itself says why there is none with the label that the error names.
+  const failed = await drawDiagram(' ').then(() => undefined, (error: unknown) => error);
+  expect(failed).toBeInstanceOf(DrawingError);
+  check(labels[(failed as DrawingError).reason]);
 
   // Files.
   let disk: string | null = '1\n', changed = () => {};

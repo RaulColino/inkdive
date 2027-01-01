@@ -36,7 +36,7 @@ import { caretNear, replaceDocument } from './replace-document';
 import { ViewContext } from './view-context';
 import type { LoadImage } from './view-context';
 import { sendAtCaret, Uploads, uploadsIn } from './uploads';
-import type { UploadHost, UploadImage } from './uploads';
+import type { UploadHost, UploadImage, UploadProblem } from './uploads';
 import { DiagramBlock, insertDiagram } from '../drawio/DiagramBlock';
 
 export interface EditorDocument { path: string; source: string; mode: 'visual' | 'source' }
@@ -188,10 +188,10 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
   const [hoveredPosition,setHoveredPosition]=useState(-1);
   const [blockMenu,setBlockMenu]=useState<{x:number;y:number;range:BlockRange}|null>(null);
   const [linkMode,setLinkMode]=useState<'link'|'image'|null>(null);
-  const [notice,setNotice]=useState(''),fileInput=useRef<HTMLInputElement>(null);
-  const uploads=useRef<UploadHost>({ready:false,notice:setNotice}).current,reported=useRef(0),onUploadsRef=useRef(onUploadsChange);onUploadsRef.current=onUploadsChange;
+  const [notice,setNotice]=useState<UploadProblem|null>(null),fileInput=useRef<HTMLInputElement>(null);
+  const uploads=useRef<UploadHost>({ready:false,labels,notice:setNotice}).current,reported=useRef(0),onUploadsRef=useRef(onUploadsChange);onUploadsRef.current=onUploadsChange;
   // An image can only arrive while this view has the text of the page: not after an edit in source view, and not while the text cannot be read.
-  uploads.upload=uploadImage;uploads.ready=!error&&(document.mode==='visual'||document.source===emitted.current);
+  uploads.upload=uploadImage;uploads.labels=labels;uploads.ready=!error&&(document.mode==='visual'||document.source===emitted.current);
   const editor=useEditor({
     extensions:useMemo(()=>extensions(engine,uploads,labelsRef),[]), content:initial?.doc || {type:'doc',content:[{type:'paragraph'}]}, immediatelyRender:true,
     editorProps:{
@@ -266,7 +266,7 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
   const linkKeys=(e:ReactKeyboardEvent)=>{if(e.key==='Enter'&&!(linkMode==='image'&&e.nativeEvent.isComposing)){e.preventDefault();setLink();}if(e.key==='Escape')setLinkMode(null);};
   const visual=active&&document.mode==='visual'&&!error;
   return <ViewContext.Provider value={{source:()=>onMode('source'),loadImage,drawio,theme,labels}}><div className={'inkdive'+(embedded?' ink-embedded':'')} data-theme={theme}>
-    {notice&&<div className="ink-notice ink-upload-notice" role="alert"><span>{notice}</span><button type="button" onClick={()=>setNotice('')}>Dismiss</button></div>}
+    {notice&&<div className="ink-notice ink-upload-notice" role="alert"><span>{notice.reason==='uploadFailed'?labels.uploadFailed(notice.detail):labels[notice.reason]}</span><button type="button" onClick={()=>setNotice(null)}>{labels.dismiss}</button></div>}
     <div className="ink-document-content" hidden={document.mode!=='visual'}>
       {error?<div className="ink-parse-error"><TriangleAlert size={18}/><div><strong>{labels.brokenPage}</strong><p>{error}</p><button type="button" onClick={()=>onMode('source')}>{labels.openSource}</button></div></div>:<EditorContent editor={editor}/>}
     </div>

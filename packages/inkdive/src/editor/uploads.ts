@@ -6,9 +6,15 @@ import type { EditorState } from '@tiptap/pm/state';
 import { dropPoint } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorView } from '@tiptap/pm/view';
+import type { EditorLabels } from '../labels';
 
 /** Stores an image, and resolves to the path that the page names it by. */
 export type UploadImage = (file: File) => Promise<string>;
+/**
+ * Why an image did not arrive. `reason` is the label that says so, whatever language the editor has when people read it.
+ * `detail` is the message of the error that the upload ended with.
+ */
+export type UploadProblem = { reason: 'uploadFailed'; detail: string } | { reason: 'uploadWithoutPath' | 'uploadPlaceGone' };
 /** What uploads need from the editor around the page. It is read when it is needed, so the editor can change it at any time. */
 export interface UploadHost {
   /** Without it, images are inserted, pasted, and dropped as before. */
@@ -17,8 +23,10 @@ export interface UploadHost {
   ready: boolean;
   /** The editor is gone, and so is the page that the images were for. */
   closed?: boolean;
-  /** Tells people why an image did not arrive. An empty text takes the message away. */
-  notice: (message: string) => void;
+  /** The texts of the editor, in the language that it has now. */
+  labels: EditorLabels;
+  /** Tells people why an image did not arrive. `null` takes the message away. */
+  notice: (problem: UploadProblem | null) => void;
 }
 /** An image that is on its way: `pos` is the place between two blocks where it will stand. */
 interface Waiting { id: number; pos: number }
@@ -30,13 +38,13 @@ let sent = 0;
 /** How many images are on their way into this page. */
 export const uploadsIn = (state: EditorState) => key.getState(state)?.length ?? 0;
 
-function placeholder() {
+function placeholder(text: string) {
   const figure = document.createElement('figure'), box = figure.appendChild(document.createElement('div'));
   figure.className = 'ink-image-block ink-image-uploading';
   figure.contentEditable = 'false';
   figure.setAttribute('role', 'status');
   box.className = 'ink-image-missing';
-  box.textContent = 'Uploading image…';
+  box.textContent = text;
   return figure;
 }
 /** The image files in a paste or a drop. */
@@ -86,29 +94,29 @@ export function sendAtCaret(view: EditorView, files: File[], host: UploadHost): 
 function sendImages(view: EditorView, files: File[], pos: number, host: UploadHost): void {
   const { upload } = host;
   if (!upload || !files.length) return;
-  host.notice('');
+  host.notice(null);
   for (const file of files) {
     const id = ++sent, waiting = () => key.getState(view.state)!.find(item => item.id === id);
     const give = (change: Change) => view.state.tr.setMeta(key, change);
     const gone = () => host.closed || view.isDestroyed;
-    const lost = (message: string) => {
+    const lost = (problem: UploadProblem) => {
       if (gone()) return;
       if (waiting()) view.dispatch(give({ remove: id }));
-      host.notice(message);
+      host.notice(problem);
     };
     view.dispatch(give({ add: { id, pos } }));
     // Inside a promise, so that a function that throws at once counts as a failed upload too.
     new Promise<string>(done => done(upload(file))).then(src => {
       if (gone()) return;
-      if (!src || typeof src !== 'string') return lost('Not uploaded. The upload did not return a path.');
+      if (!src || typeof src !== 'string') return lost({ reason: 'uploadWithoutPath' });
       const place = waiting();
       if (place && host.ready) {
         const { doc, schema } = view.state, image = schema.nodes.paragraph.create(null, schema.nodes.image.create({ src }));
         view.dispatch(give({ remove: id }).insert(lineAt(doc.resolve(place.pos)), image));
       }
       // Its place was deleted, the page was replaced by other text, or a rule of the page refused the image.
-      if (!place || waiting()) lost('The image was uploaded, but its place in the page is gone. Insert it again.');
-    }, error => lost('Not uploaded. ' + (error instanceof Error ? error.message : String(error))));
+      if (!place || waiting()) lost({ reason: 'uploadPlaceGone' });
+    }, error => lost({ reason: 'uploadFailed', detail: error instanceof Error ? error.message : String(error) }));
   }
 }
 
@@ -140,8 +148,9 @@ export const Uploads = (host: UploadHost) => Extension.create({
     },
     props: {
       decorations(state) {
-        const waiting = key.getState(state)!;
-        return waiting.length ? DecorationSet.create(state.doc, waiting.map(({ id, pos }) => Decoration.widget(pos, placeholder, { key: 'upload' + id, side: id }))) : null;
+        const waiting = key.getState(state)!, text = host.labels.uploadingImage;
+        // The text is part of the key, so a placeholder is drawn again when the language of the editor changes.
+        return waiting.length ? DecorationSet.create(state.doc, waiting.map(({ id, pos }) => Decoration.widget(pos, () => placeholder(text), { key: `upload${id} ${text}`, side: id }))) : null;
       },
       handlePaste(view, event) {
         const files = host.upload ? imagesIn(event.clipboardData) : [];

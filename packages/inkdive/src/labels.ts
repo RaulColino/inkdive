@@ -115,6 +115,16 @@ export interface EditorLabels {
   codeExample: string;
   loadingImage: string;
   imageNotFound: (address: string) => string;
+  /** Stands in the place of an image while it uploads. */
+  uploadingImage: string;
+  /** `reason` is the message of the error, such as one from your `uploadImage`. Followed by `dismiss`. */
+  uploadFailed: (reason: string) => string;
+  /** For developers whose `uploadImage` returns no path. Followed by `dismiss`. */
+  uploadWithoutPath: string;
+  /** The line that an image was uploaded for was deleted meanwhile, or the page was replaced. Followed by `dismiss`. */
+  uploadPlaceGone: string;
+  /** Takes the message about an upload away. */
+  dismiss: string;
   /** Name of the checkbox in a checklist, for screen readers. */
   taskCheckbox: (task: string) => string;
   emptyTaskCheckbox: string;
@@ -148,6 +158,8 @@ export interface EditorLabels {
   drawioNotStarted: string;
   drawioNotAnswering: string;
   drawioUnreadable: string;
+  /** The error of `drawDiagram` for a diagram without a drawing. The editor itself shows `emptyDiagram`. */
+  nothingToDraw: string;
 }
 
 export const defaultLabels: EditorLabels = {
@@ -235,6 +247,11 @@ export const defaultLabels: EditorLabels = {
   codeExample: '// Your example',
   loadingImage: 'Loading image…',
   imageNotFound: address => 'Image not found: ' + address,
+  uploadingImage: 'Uploading image…',
+  uploadFailed: reason => 'Not uploaded. ' + reason,
+  uploadWithoutPath: 'Not uploaded. The upload did not return a path.',
+  uploadPlaceGone: 'The image was uploaded, but its place in the page is gone. Insert it again.',
+  dismiss: 'Dismiss',
   taskCheckbox: task => 'Task item checkbox for ' + task,
   emptyTaskCheckbox: 'Task item checkbox for empty task item',
 
@@ -263,6 +280,7 @@ export const defaultLabels: EditorLabels = {
   drawioNotStarted: 'draw.io did not start.',
   drawioNotAnswering: 'draw.io did not answer.',
   drawioUnreadable: 'draw.io cannot read this diagram.',
+  nothingToDraw: 'This diagram is empty.',
 };
 
 export const labelsEs: EditorLabels = {
@@ -350,6 +368,11 @@ export const labelsEs: EditorLabels = {
   codeExample: '// Tu ejemplo',
   loadingImage: 'Cargando imagen…',
   imageNotFound: address => 'No se encuentra la imagen: ' + address,
+  uploadingImage: 'Subiendo imagen…',
+  uploadFailed: reason => 'No se ha subido. ' + reason,
+  uploadWithoutPath: 'No se ha subido. La subida no ha devuelto ninguna ruta.',
+  uploadPlaceGone: 'La imagen se ha subido, pero su lugar en la página ya no existe. Insértala de nuevo.',
+  dismiss: 'Cerrar',
   taskCheckbox: task => 'Casilla de la tarea: ' + task,
   emptyTaskCheckbox: 'Casilla de una tarea vacía',
 
@@ -378,6 +401,7 @@ export const labelsEs: EditorLabels = {
   drawioNotStarted: 'draw.io no se ha iniciado.',
   drawioNotAnswering: 'draw.io no ha respondido.',
   drawioUnreadable: 'draw.io no puede leer este diagrama.',
+  nothingToDraw: 'Este diagrama está vacío.',
 };
 
 /** Fills in English for the texts that are not given. Functions passed from an `.astro` file arrive as `null`. */

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { InkdiveEditor } from '../index';
-import type { InkdiveEditorProps } from '../index';
+import { InkdiveEditor, labelsEs } from '../index';
+import type { EditorLabels, InkdiveEditorProps } from '../index';
 import { button, click, editorOf, render, typeAt, wait } from '../test/dom';
 
 const image = (name: string, type = 'image/png') => new File(['pixels'], name, { type });
@@ -101,6 +101,33 @@ it('also counts an upload that throws or returns nothing as failed', async () =>
   await paste([image('a.png')]);
   expect([alert(), placeholders().length, source()]).toEqual(['Not uploaded. The upload did not return a path.Dismiss', 0, undefined]);
   expect(counts().at(-1)).toBe(0);
+});
+it('says all of it in the language of the editor, also when that changes while an image uploads', async () => {
+  const { sent, uploadImage } = storage();
+  let speak: (labels?: EditorLabels) => void = () => {};
+  function Page() { const [labels, setLabels] = useState<EditorLabels | undefined>(labelsEs); speak = setLabels; return <InkdiveEditor defaultValue={'Uno.\n'} uploadImage={uploadImage} labels={labels}/>; }
+  ({ host, unmount } = await render(<Page/>));
+  await paste([image('a.png')]);
+  expect(placeholders()[0].textContent).toBe('Subiendo imagen…');
+  await act(async () => speak(undefined)); await wait();
+  expect(placeholders().map(element => element.textContent)).toEqual(['Uploading image…']);
+  await act(async () => speak(labelsEs)); await wait();
+  expect(placeholders().map(element => element.textContent)).toEqual(['Subiendo imagen…']);
+  await settle(() => sent[0].fail(new Error('El archivo pesa más de 8 MB.')));
+  expect(alert()).toBe('No se ha subido. El archivo pesa más de 8 MB.Cerrar');
+  // A message that is on the page changes language with the rest.
+  await act(async () => speak(undefined)); await wait();
+  expect(alert()).toBe('Not uploaded. El archivo pesa más de 8 MB.Dismiss');
+  await act(async () => speak(labelsEs)); await wait();
+  await paste([image('b.png')]);
+  await settle(() => sent[1].done(''));
+  expect(alert()).toBe('No se ha subido. La subida no ha devuelto ninguna ruta.Cerrar');
+  await paste([image('c.png')]);
+  await act(async () => { editorOf(host).chain().selectAll().deleteSelection().run(); });
+  await settle(() => sent[2].done('media/3'));
+  expect(alert()).toBe('La imagen se ha subido, pero su lugar en la página ya no existe. Insértala de nuevo.Cerrar');
+  await click(button(host, 'Cerrar'));
+  expect(alert()).toBeUndefined();
 });
 it('uploads several images at once and keeps their order, whichever arrives first', async () => {
   const { sent, uploadImage } = storage();

@@ -7,9 +7,12 @@ type Format = 'svg' | 'png';
 interface Drawing { xml: string; dark: boolean; format: Format; background?: string }
 interface Job extends Drawing { done: (picture: Picture) => void; fail: (error: Error) => void }
 
-/** Why there is no picture. `reason` is the label that says so in the editor, and the message is for document exports. */
+/**
+ * Why there is no picture. `reason` names the text in `EditorLabels` that says so, and the message is that text in English.
+ * The editor shows the text in its own language. A site that draws pictures itself can do the same: `labelsEs[error.reason]`.
+ */
 export class DrawingError extends Error {
-  constructor(readonly reason: 'drawioNotStarted' | 'drawioNotAnswering' | 'drawioUnreadable') { super(defaultLabels[reason]); }
+  constructor(readonly reason: 'nothingToDraw' | 'drawioNotStarted' | 'drawioNotAnswering' | 'drawioUnreadable') { super(defaultLabels[reason]); }
 }
 
 const START = 30_000, DRAW = 15_000, IDLE = 60_000;
@@ -133,10 +136,10 @@ export function drawPreview(address: string, xml: string, dark: boolean, format:
  * Draws a diagram as a PNG, for places that cannot run draw.io, such as an app. The picture has light colors on a white
  * background, and twice as many pixels as the diagram is wide and high, for sharp screens.
  * `drawio` is the address of your own copy of draw.io, as for the editor. Without it, draw.io's own site draws the picture.
- * Rejects when the diagram is empty, when draw.io cannot read it, and when draw.io does not answer.
+ * Rejects with a `DrawingError` when the diagram is empty, when draw.io cannot read it, and when draw.io does not start or answer.
  */
 export async function drawDiagram(xml: string, drawio: string | true = true): Promise<Blob> {
-  if (!xml.trim()) throw new Error('This diagram is empty.');
+  if (!xml.trim()) throw new DrawingError('nothingToDraw');
   const { src } = await previewsAt(drawio === true ? DRAWIO_SITE : drawio).once({ xml, dark: false, format: 'png', background: '#ffffff' });
   return new Blob([Uint8Array.from(atob(src.split(',')[1]), character => character.charCodeAt(0))], { type: 'image/png' });
 }

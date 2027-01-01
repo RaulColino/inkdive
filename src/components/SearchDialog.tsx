@@ -22,7 +22,7 @@ export function SearchDialog({ files, onOpen, onClose }: { files: Entry[]; onOpe
       <div className="search-results">
         {results.slice(0, 30).map(({ path, name }) => <button key={path} onClick={() => onOpen(path)}>
           <FileText size={17}/>
-          <span>{name.replace(/\.mdx?$/, '')}<small>{parent(path) || 'Documentation'}</small></span>
+          <span>{name.replace(/\.mdx?$/i, '')}<small>{parent(path) || 'Documentation'}</small></span>
           <ArrowUpRight size={14}/>
         </button>)}
         {!results.length && <p>No pages found.</p>}

@@ -74,3 +74,33 @@ it('updates extracted folders and links in metadata', () => {
   const files = [{ path: 'meta.json', content: '{"pages":["index","...guides","[Start](/docs/guides/a)","..."]}' }, { path: 'guides/a.mdx', content: '# A\n' }];
   expect(JSON.parse(planMove(files, 'guides', 'learn', ['guides']).patches[0].content).pages).toEqual(['index', '...learn', '[Start](/docs/learn/a)', '...']);
 });
+it('rewrites only the real link destination when link text contains brackets or the target URL', () => {
+  const files = [
+    { path: 'index.mdx', content: '[![./guides/start.mdx](./img.png)](./guides/start.mdx)\n\n[see `[a](b)`](./guides/start.mdx)\n' },
+    { path: 'guides/start.mdx', content: '# Start\n' },
+    { path: 'img.png', content: '' },
+  ];
+  const plan = planMove(files, 'guides/start.mdx', 'guides/begin.mdx', ['guides']);
+  expect(contentOf(plan, 'index.mdx')).toBe('[![./guides/start.mdx](./img.png)](./guides/begin.mdx)\n\n[see `[a](b)`](./guides/begin.mdx)\n');
+});
+it('rewrites angle-bracketed and backslash-escaped destinations', () => {
+  const angle = [
+    { path: 'index.mdx', content: '[Start](<./guides/start.mdx>)\n' },
+    { path: 'guides/start.mdx', content: '# Start\n' },
+  ];
+  expect(contentOf(planMove(angle, 'guides/start.mdx', 'guides/begin.mdx', ['guides']), 'index.mdx')).toBe('[Start](<./guides/begin.mdx>)\n');
+
+  const escaped = [
+    { path: 'index.mdx', content: '[Start](./guides/a\\(1\\).mdx)\n' },
+    { path: 'guides/a(1).mdx', content: '# A\n' },
+  ];
+  expect(contentOf(planMove(escaped, 'guides/a(1).mdx', 'guides/b(1).mdx', ['guides']), 'index.mdx')).toBe('[Start](./guides/b%281%29.mdx)\n');
+});
+it('repairs links to uppercase .MDX files', () => {
+  const files = [
+    { path: 'INDEX.MDX', content: '[Start](./guides/START.MDX)\n' },
+    { path: 'guides/START.MDX', content: '# Start\n' },
+  ];
+  const plan = planMove(files, 'guides/START.MDX', 'guides/BEGIN.MDX', ['guides']);
+  expect(contentOf(plan, 'INDEX.MDX')).toBe('[Start](./guides/BEGIN.MDX)\n');
+});

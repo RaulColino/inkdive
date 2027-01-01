@@ -71,7 +71,7 @@ export const bridge = {
     if (path in demo || folders.has(path)) throw new Error('That path already exists.');
     if (directory) folders.add(path); else demo[path]=content; persist();
   },
-  async texts(): Promise<DiskFile[]> { return native ? invoke('read_workspace_text') : Object.entries(demo).filter(([p])=>/\.(mdx?|json|[jt]sx?)$/.test(p)).map(([path,content])=>({path,content})); },
+  async texts(): Promise<DiskFile[]> { return native ? invoke('read_workspace_text') : Object.entries(demo).filter(([p])=>/\.(mdx?|json|[jt]sx?|mjs)$/i.test(p)).map(([path,content])=>({path,content})); },
   async move(from:string,to:string,patches:TextPatch[]) {
     if (native) return invoke<void>('move_entry',{from,to,patches});
     if (to in demo || folders.has(to)) throw new Error('The destination already exists.');

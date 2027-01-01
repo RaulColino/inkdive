@@ -5,15 +5,18 @@ import { DocumentEditor } from '../editor/DocumentEditor';
 import { DEFAULT_HANDLE_VISIBILITY } from '../editor/handles';
 import { defaultEngine, parse, serialize } from '../engine';
 import { button, click, editorOf, render, wait } from '../test/dom';
+import { closeDrawio, drawDiagram } from '../index';
 import { frameAddress } from './protocol';
 import { cleanXml, describe as labels, widthOf } from './xml';
 
 const xml = (label: string, extra = '', view = '') => `<mxfile${extra}>\n  <diagram id="a" name="Page-1">\n    <mxGraphModel${view} grid="1">\n      <root>\n        <mxCell id="0" />\n        <mxCell id="2" value="${label}" vertex="1" />\n      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>`;
 const fence = '`'.repeat(3), page = (diagram: string, info = 'drawio') => `# Title\n\n${fence}${info}\n${diagram}\n${fence}\n\nAfter.\n`;
 
+/** The start of a PNG file, which says how wide the picture is. */
+const png = (width: number) => 'data:image/png;base64,' + btoa('\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0' + String.fromCharCode(width >> 8, width & 255) + '\0\0\0\x64');
 /** Answers like draw.io does, for every frame on the page. */
 function fakeDrawio({ unreadable = '' } = {}) {
-  const sent: Array<{ action: string; xml?: string; theme?: string }> = [], frames = new Map<Window, { xml: string }>();
+  const sent: Array<{ action: string; xml?: string; theme?: string; format?: string; scale?: number; background?: string }> = [], frames = new Map<Window, { xml: string }>();
   const reply = (source: Window, message: object) => window.dispatchEvent(new MessageEvent('message', { source, data: JSON.stringify(message) }));
   const own = (text: string) => (text || '<mxfile><diagram/></mxfile>').replace('<mxfile>', '<mxfile host="127.0.0.1" version="33">').replace('<mxGraphModel grid', '<mxGraphModel dx="12" dy="9" grid').replace(/ \/>/g, '/>');
   const answer = (source: Window, message: any) => {
@@ -21,7 +24,7 @@ function fakeDrawio({ unreadable = '' } = {}) {
     const state = frames.get(source)!;
     if (message.action === 'load') { state.xml = message.xml === unreadable ? '' : message.xml; reply(source, { event: 'load', xml: message.xml }); }
     if (message.action === 'invokeAction') reply(source, { event: 'save', xml: own(state.xml) });
-    if (message.action === 'export') reply(source, { event: 'export', message, xml: own(state.xml), data: message.format === 'svg' ? 'data:image/svg+xml;base64,' + btoa(`<svg style="" width="${state.xml ? 300 : 1}px" height="50px"/>`) : undefined });
+    if (message.action === 'export') reply(source, { event: 'export', message, xml: own(state.xml), data: message.format === 'svg' ? 'data:image/svg+xml;base64,' + btoa(`<svg style="" width="${state.xml ? 300 : 1}px" height="50px"/>`) : message.format === 'png' ? png(state.xml ? 600 : 1) : undefined });
   };
   const start = () => {
     for (const element of document.querySelectorAll('iframe')) {
@@ -164,6 +167,31 @@ test('says when a diagram is empty or cannot be read, and keeps its text', async
   expect(broken.host.querySelector('textarea')!.value).toContain('broken');
   expect(broken.changes).toEqual([]);
   await empty.unmount(); await broken.unmount();
+});
+test('draws a diagram as a PNG on white, and closes draw.io when asked', async () => {
+  drawio = fakeDrawio({ unreadable: 'broken' });
+  const copy = `https://drawio.test/${++address}/`, picture = await drawDiagram(xml('Idea'), copy);
+  expect(picture.type).toBe('image/png');
+  expect(String.fromCharCode(...new Uint8Array(await picture.arrayBuffer()).slice(0, 4))).toBe('\x89PNG');
+  expect(drawio.sent.filter(message => message.action === 'export')).toEqual([expect.objectContaining({ format: 'png', theme: 'light', scale: 2, background: '#ffffff' })]);
+  expect(new URL(document.querySelector('iframe')!.src).searchParams.get('dark')).toBe('0');
+  // Each request is drawn again, so a changed copy of draw.io or a repaired file shows.
+  await drawDiagram(xml('Idea'), copy);
+  expect(drawio.sent.filter(message => message.action === 'export')).toHaveLength(2);
+  closeDrawio();
+  expect(document.querySelector('iframe')).toBeNull();
+  await expect(drawDiagram(' \n', copy)).rejects.toThrow('This diagram is empty.');
+  expect(document.querySelector('iframe')).toBeNull();
+  await expect(drawDiagram('broken', copy)).rejects.toThrow('draw.io cannot read this diagram.');
+});
+test('closing draw.io waits for the pictures that are being drawn', async () => {
+  drawio = fakeDrawio();
+  const copy = `https://drawio.test/${++address}/`, first = drawDiagram(xml('One'), copy), second = drawDiagram(xml('Two'), copy);
+  closeDrawio();
+  expect(document.querySelector('iframe')).not.toBeNull();
+  expect([(await first).type, (await second).type]).toEqual(['image/png', 'image/png']);
+  await wait(0);
+  expect(document.querySelector('iframe')).toBeNull();
 });
 test('without draw.io, a diagram is kept as source and nothing is loaded', async () => {
   const view = await open(page(xml('Idea')), { drawio: undefined });

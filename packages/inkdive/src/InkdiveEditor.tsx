@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
+import { DRAWIO_SITE } from './drawio/protocol';
 import { DocumentEditor } from './editor/DocumentEditor';
 import { resolveHandleVisibility } from './editor/handles';
 import type { HandleVisibility } from './editor/handles';
@@ -96,7 +97,7 @@ function LoadedEditor({ defaultValue = '', value, onChange, onSave, sync, saveDe
       {status === 'error' && <button type="button" onClick={() => void session.save()}>Try again</button>}
     </div></div>}
     <DocumentEditor key={path} document={{ path: path ?? 'page.mdx', source, mode }} engine={engine} active embedded theme={theme}
-      handleVisibility={resolveHandleVisibility(handles)} loadImage={loadImage} drawio={drawio === true ? 'https://embed.diagrams.net/' : drawio || undefined} onChange={change} onMode={setMode}
+      handleVisibility={resolveHandleVisibility(handles)} loadImage={loadImage} drawio={drawio === true ? DRAWIO_SITE : drawio || undefined} onChange={change} onMode={setMode}
       status={saves && <span className={'ink-status' + (problem ? ' ink-problem' : '')} role="status">{labels[status]}</span>}/>
   </div>;
 }

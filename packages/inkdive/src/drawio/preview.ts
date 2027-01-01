@@ -1,8 +1,10 @@
-import { frameAddress, listen, send, SANDBOX } from './protocol';
+import { DRAWIO_SITE, frameAddress, listen, send, SANDBOX } from './protocol';
 
 export interface Picture { src: string; width: number }
 type Format = 'svg' | 'png';
-interface Job { key: string; xml: string; dark: boolean; format: Format; done: (picture: Picture) => void; fail: (error: Error) => void }
+/** A PNG is see-through where the diagram has no color of its own, unless it gets a `background`. */
+interface Drawing { xml: string; dark: boolean; format: Format; background?: string }
+interface Job extends Drawing { done: (picture: Picture) => void; fail: (error: Error) => void }
 
 const START = 30_000, DRAW = 15_000, IDLE = 60_000;
 /** Formulas are typeset shortly after a diagram opens. Compressed diagrams do not show whether they have any. */
@@ -15,19 +17,30 @@ class Previews {
   private busy = false;
   private frame?: { element: HTMLIFrameElement; ready: Promise<void>; close: () => void; receive?: (event: string, id: unknown, data?: string) => void };
   private idle?: ReturnType<typeof setTimeout>;
+  private leaving = false;
   private count = 0;
   constructor(private address: string) {}
 
   draw(xml: string, dark: boolean, format: Format): Promise<Picture> {
     const key = format + (dark ? ' dark ' : ' light ') + xml, known = this.pictures.get(key);
     if (known) return known;
-    const picture = new Promise<Picture>((done, fail) => this.queue.push({ key, xml, dark, format, done, fail }));
+    const picture = this.once({ xml, dark, format });
     if (this.pictures.size > 200) this.pictures.clear();
     this.pictures.set(key, picture);
     // A failure may pass, for example without a connection, so the next request tries again.
     picture.catch(() => { if (this.pictures.get(key) === picture) this.pictures.delete(key); });
+    return picture;
+  }
+  /** Draws a picture without keeping it for the next request. */
+  once(drawing: Drawing): Promise<Picture> {
+    const picture = new Promise<Picture>((done, fail) => this.queue.push({ ...drawing, done, fail }));
     void this.work();
     return picture;
+  }
+  /** Closes draw.io now, or as soon as it has drawn the pictures that are waiting. */
+  release() {
+    clearTimeout(this.idle);
+    if (this.busy) this.leaving = true; else this.frame?.close();
   }
 
   private open() {
@@ -58,7 +71,7 @@ class Previews {
     return this.frame = frame;
   }
 
-  private async picture({ xml, dark, format }: Job): Promise<Picture> {
+  private async picture({ xml, dark, format, background }: Job): Promise<Picture> {
     const frame = this.frame || this.open();
     await frame.ready;
     const id = ++this.count;
@@ -69,7 +82,7 @@ class Previews {
     const data = await new Promise<string>((done, fail) => {
       const timer = setTimeout(() => fail(new Error('draw.io did not answer.')), DRAW);
       frame.receive = (event, answered, result) => { if (event === 'export' && answered === id) { clearTimeout(timer); done(result || ''); } };
-      send(frame.element, { action: 'export', format, theme: dark ? 'dark' : 'light', scale: format === 'png' ? 2 : 1, id });
+      send(frame.element, { action: 'export', format, theme: dark ? 'dark' : 'light', scale: format === 'png' ? 2 : 1, background, id });
     });
     const bytes = atob(data.split(',')[1] || '');
     const width = format === 'svg' ? Number(bytes.match(/^[^>]*\bwidth="([\d.]+)px"/)?.[1])
@@ -94,14 +107,37 @@ class Previews {
       }
     }
     this.busy = false;
-    this.idle = setTimeout(() => this.frame?.close(), IDLE);
+    if (this.leaving) this.frame?.close(); else this.idle = setTimeout(() => this.frame?.close(), IDLE);
+    this.leaving = false;
   }
 }
 
 const previews = new Map<string, Previews>();
-/** SVG for the editor, or a high-resolution PNG for document exports. */
-export function drawPreview(address: string, xml: string, dark: boolean, format: Format = 'svg'): Promise<Picture> {
+function previewsAt(address: string) {
   const known = previews.get(address) || new Previews(address);
   previews.set(address, known);
-  return known.draw(xml, dark, format);
+  return known;
+}
+/** SVG for the editor, or a high-resolution PNG for document exports. */
+export function drawPreview(address: string, xml: string, dark: boolean, format: Format = 'svg'): Promise<Picture> {
+  return previewsAt(address).draw(xml, dark, format);
+}
+
+/**
+ * Draws a diagram as a PNG, for places that cannot run draw.io, such as an app. The picture has light colors on a white
+ * background, and twice as many pixels as the diagram is wide and high, for sharp screens.
+ * `drawio` is the address of your own copy of draw.io, as for the editor. Without it, draw.io's own site draws the picture.
+ * Rejects when the diagram is empty, when draw.io cannot read it, and when draw.io does not answer.
+ */
+export async function drawDiagram(xml: string, drawio: string | true = true): Promise<Blob> {
+  if (!xml.trim()) throw new Error('This diagram is empty.');
+  const { src } = await previewsAt(drawio === true ? DRAWIO_SITE : drawio).once({ xml, dark: false, format: 'png', background: '#ffffff' });
+  return new Blob([Uint8Array.from(atob(src.split(',')[1]), character => character.charCodeAt(0))], { type: 'image/png' });
+}
+/**
+ * draw.io draws in a frame that is out of sight, and that closes a minute after its last picture.
+ * This closes it at once, or as soon as it has drawn the pictures that are waiting. The next picture opens it again.
+ */
+export function closeDrawio(): void {
+  for (const each of previews.values()) each.release();
 }

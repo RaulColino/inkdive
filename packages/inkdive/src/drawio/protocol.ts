@@ -1,6 +1,8 @@
 // draw.io runs in a frame and talks in JSON messages: https://www.drawio.com/doc/faq/embed-mode
 
 export interface Message { event?: string; xml?: string; data?: string; message?: { id?: unknown } }
+/** draw.io's own site, for pages that do not host a copy. */
+export const DRAWIO_SITE = 'https://embed.diagrams.net/';
 /** The frame keeps its own address and storage, but it cannot navigate the page around it. */
 export const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads';
 

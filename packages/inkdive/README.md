@@ -145,6 +145,58 @@ If your site has a content security policy, allow the address in `frame-src`, an
 
 Without the `drawio` prop, nothing is loaded and diagrams stay in the page as they are. Your published pages need their own way to show these blocks.
 
+### Pictures of diagrams
+
+A site or an app that cannot run draw.io can show a picture of each diagram. `drawDiagram` draws one in the browser, with the same copy of draw.io:
+
+```ts
+import { drawDiagram } from 'inkdive';
+
+const png = await drawDiagram(xml, '/drawio/index.html'); // A Blob of type image/png
+```
+
+The picture has light colors on a white background, and twice as many pixels as the drawing is wide and high, for sharp screens. Without an address, draw.io's own site draws it. The promise rejects when the diagram is empty, when draw.io cannot read it, and when draw.io does not answer.
+
+draw.io runs in a frame that is out of sight, and that closes a minute after its last picture. `closeDrawio()` closes it at once, or as soon as it has drawn the pictures that are waiting.
+
+A diagram names its picture on its first line, after the word `drawio`:
+
+````md
+```drawio png=images/42.png width=640
+<mxfile>…</mxfile>
+```
+````
+
+`inkdive/engine` finds the diagrams of a page and writes that setting, in the browser or in Node:
+
+```ts
+import { drawDiagram } from 'inkdive';
+import { diagrams, withDiagramPng } from 'inkdive/engine';
+
+/** `latest` returns the text of the last onChange. */
+async function withPictures(latest: () => string) {
+  const paths = new Map<string, string>();
+  for (const { xml, png } of diagrams(latest())) {
+    if (png || paths.has(xml)) continue;
+    const picture = await drawDiagram(xml, '/drawio/index.html');
+    paths.set(xml, await uploadImage(new File([picture], 'diagram.png', { type: picture.type })));
+  }
+  // People may have typed meanwhile, so the paths go into the newest text.
+  let page = latest();
+  diagrams(page).forEach(({ xml, png }, index) => {
+    const path = paths.get(xml);
+    if (!png && path) page = withDiagramPng(page, index, path);
+  });
+  return page;
+}
+```
+
+- `diagrams(page)` lists the diagrams in the order of the page, also those inside lists, quotes, and components. Each one is `{ xml, meta, png }`: the drawing, the rest of its first line, and the path of its picture. `png` is missing when there is no picture.
+- `withDiagramPng(page, index, path)` returns the page with `png=path` on the first line of that diagram. Other settings on the line are kept, such as `width=640`, and every other block is written back byte for byte. Without a path, the setting is removed.
+- When people change a drawing in the editor, the editor removes `png=…` from it, because the picture no longer shows the drawing. So a diagram without `png` needs a picture. Undo brings back the drawing together with its picture. If you change a drawing in the MDX source yourself, remove `png=…` too.
+
+The editor does not notice text that you change yourself. Pass the result of `withPictures` back as `value` right away, or the next edit is saved without the pictures. A new `value` replaces the page and starts a new undo history, so do this when no image is uploading.
+
 ## Props
 
 | Prop | |
@@ -188,7 +240,7 @@ const { doc, snapshot } = parse(source); // doc is TipTap JSON
 serialize(doc, snapshot) === source;
 ```
 
-Use `createEngine(components)` to include your own components.
+Use `createEngine(components)` to include your own components. `diagrams` and `withDiagramPng` are described under [Pictures of diagrams](#pictures-of-diagrams).
 
 ## License
 

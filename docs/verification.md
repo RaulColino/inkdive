@@ -27,9 +27,17 @@ The release workflow also checks the finished DMG: its signature, both processor
 ## Not covered
 
 - The native folder picker was checked in the packaged app. Pointer dragging passed in Chromium; native block/file-tree dragging still needs a manual packaged-app check because pointer automation failed in the current environment.
-- Image uploads and `drawDiagram` have not run in a real browser. The tests stand in for the clipboard, the place under the pointer, the file chooser, and draw.io, so the white background that draw.io is asked for has not been seen in a picture.
-- The description fields of images and diagrams have not run in a real browser either. The tests type into them in jsdom, which has no layout, no input methods, and no drag and drop. So these were not seen: how the field looks and grows with its text, the caret while typing, a word that is composed with a real input method, the order in which Tab reaches the fields, and selecting text with the mouse in the field of an image that can be dragged.
+- Real file-chooser dialogs and OS file drops for image uploads have not run in a real browser. Synthetic clipboard paste uploads and `drawDiagram` PNG export (including the solid white `#ffffff` background at 2× resolution) were checked in real Chrome.
+- Real hardware input-method (IME) composition inside description fields has not run in a real browser. Layout, auto-grow height, middle-of-text caret stability, mouse text selection without dragging the image, warning state, `Tab` focus order, and `Enter` continuation were checked in real Chrome.
 - Windows and Linux builds are not configured.
+
+## Real Chrome check (2027-01-01)
+
+Run against the live Vite dev server (`http://127.0.0.1:1420/`) with the bundled draw.io 33.0.9:
+
+- **Hover block handle (`HoverBlockHandle`):** enabling **Show handle on hover** turned off click/focus; the handle tracked headings, paragraphs, checklist items, tables, callout titles, and callout body paragraphs; stayed hidden over frontmatter/import preamble blocks; faded out on pointer leave; and pointer-dragged paragraphs reordered in visual and MDX source modes with undo restoring the original order.
+- **Image and diagram description fields:** in `guides/writing.mdx`, the field below `./workflow.svg` grew vertically as text wrapped (26 px → 62 px, unclipped), kept the caret at the edited position, allowed mouse text selection (97 chars) without dragging the image, showed the warning state when cleared, returned focus to prose below the image on `Enter`, and was reachable via `Tab`. In `components.mdx`, the draw.io diagram rendered via `/drawio/index.html`, converted straight quotes to curly quotes (`alt="Overview “Save” flow"`), and kept its XML and preview intact.
+- **`drawDiagram` and `uploadImage`:** `drawDiagram` returned a 2× PNG (`204×104`, 3,251 bytes) with solid white corner pixels (`rgb(255, 255, 255)`) and blue fill pixels matching the drawing, and `closeDrawio()` removed the iframe. A pasted PNG `File` with a delayed `uploadImage` showed the uploading placeholder, resolved to the returned image path and `<img>` preview with an undescribed warning field below it, and emitted `![](uploaded/test.png)` via `onChange`.
 
 ## One-time diagram check
 

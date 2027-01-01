@@ -104,6 +104,22 @@ test('writes each change to the page, and undo brings the diagram back', async (
   expect(view.latest()).toBe(source);
   await view.unmount();
 });
+test('forgets the picture of a diagram when the drawing changes, and undo brings it back', async () => {
+  drawio = fakeDrawio();
+  const source = page(xml('Idea'), 'drawio png=media/1 alt="An idea" width=640'), view = await open(source);
+  await editDiagram(view.host);
+  await wait();
+  await finish();
+  expect(view.changes).toEqual([]);
+  await editDiagram(view.host);
+  await wait();
+  await drawio.draw(xml('Plan'));
+  expect(view.latest()).toBe(page(xml('Plan').replace(/ \/>/g, '/>'), 'drawio alt="An idea" width=640'));
+  await finish();
+  await act(async () => { editorOf(view.host).commands.undo(); });
+  expect(view.latest()).toBe(source);
+  await view.unmount();
+});
 test('keeps a change that arrives just after pressing Done', async () => {
   drawio = fakeDrawio();
   const view = await open(page(xml('Idea')));

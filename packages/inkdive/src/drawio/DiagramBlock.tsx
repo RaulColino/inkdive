@@ -6,6 +6,7 @@ import type { Node } from '@tiptap/pm/model';
 import { FileCode2, TriangleAlert, Workflow } from 'lucide-react';
 import type { Theme } from '../editor/layer';
 import { ViewContext } from '../editor/view-context';
+import { withSetting } from '../engine/diagrams';
 import { DiagramEditor } from './DiagramEditor';
 import { drawPreview } from './preview';
 import type { Picture } from './preview';
@@ -50,6 +51,7 @@ export function DiagramBlock({ node, selected, updateAttributes }: NodeViewProps
         <span role={error ? 'alert' : undefined}>{error || (empty ? 'Empty diagram' : drawio ? 'Drawing the diagram…' : 'draw.io diagram')}</span>
         <button type="button" className="ink-diagram-source" onClick={source}><FileCode2 size={13}/>Edit source</button>
       </div>}
-    {editing && drawio && <DiagramEditor address={drawio} dark={dark} theme={theme} value={value} onChange={next => updateAttributes({ value: next })} onClose={() => setEditing(false)}/>}
+    {/* A picture that was made of the drawing, named as `png=…` on its first line, no longer shows it. */}
+    {editing && drawio && <DiagramEditor address={drawio} dark={dark} theme={theme} value={value} onChange={next => updateAttributes({ value: next, meta: withSetting(node.attrs.meta, 'png', undefined) })} onClose={() => setEditing(false)}/>}
   </NodeViewWrapper>;
 }

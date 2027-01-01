@@ -1,5 +1,5 @@
 /** Page URLs, such as /docs/guides/start, that Fumadocs derives from file paths. */
-const pageFile = /\.mdx?$/;
+const pageFile = /\.mdx?$/i;
 const split = (path: string) => path.split('/').filter(Boolean);
 
 function slugs(path: string): string[] {

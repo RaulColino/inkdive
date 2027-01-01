@@ -7,7 +7,7 @@ import type { DiskFile, MovePlan } from '../types';
 import { createRoutes } from './routes';
 
 type Ast = { type?: string; start?: number; end?: number; [key: string]: any };
-type Ref = { value: string; start: number; end: number; quoted: boolean; module?: boolean };
+type Ref = { value: string; start: number; end: number; quoted: boolean; module?: boolean; angle?: boolean };
 type Edit = { start: number; end: number; value: string };
 const processor = unified().use(remarkParse).use(remarkMdx).use(remarkFrontmatter, ['yaml']);
 export const parent = (path: string) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
@@ -28,7 +28,97 @@ function relative(from: string, to: string) {
   return [...a.map(() => '..'), ...b].join('/') || '.';
 }
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+const encodeBarePath = (path: string) => encodePath(path).replace(/[()]/g, char => char === '(' ? '%28' : '%29');
 const external = (url: string) => /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\?)/i.test(url);
+const unescapeMarkdown = (value: string) => value.replace(/\\([!-/:-@[-`{-~])/g, '$1');
+
+/** Locate the destination span inside a raw Markdown link, image, or definition token. */
+function findDestination(raw: string, type: string, url: string): { start: number; end: number; angle: boolean } | null {
+  let index = type === 'image' ? 2 : 1;
+  if (type === 'image' && (raw[0] !== '!' || raw[1] !== '[')) return null;
+  if (type !== 'image' && raw[0] !== '[') return null;
+  // Skip the label, respecting nested brackets, backslash escapes, and inline code spans.
+  let depth = 1;
+  while (index < raw.length && depth > 0) {
+    const char = raw[index];
+    if (char === '\\' && index + 1 < raw.length) {
+      index += 2;
+      continue;
+    }
+    if (char === '`') {
+      let ticks = 0;
+      while (raw[index + ticks] === '`') ticks++;
+      const close = raw.indexOf('`'.repeat(ticks), index + ticks);
+      if (close >= 0) {
+        let end = close + ticks;
+        while (raw[end] === '`') end++;
+        if (end - close === ticks) {
+          index = end;
+          continue;
+        }
+      }
+      index += ticks;
+      continue;
+    }
+    if (char === '[') depth++;
+    else if (char === ']') depth--;
+    index++;
+  }
+  if (depth !== 0) return null;
+  const opener = type === 'definition' ? ':' : '(';
+  if (raw[index] !== opener) return null;
+  index++;
+  while (index < raw.length && /[ \t\r\n]/.test(raw[index])) index++;
+  if (index >= raw.length) return null;
+
+  let start = index;
+  let end = index;
+  let angle = false;
+  if (raw[index] === '<') {
+    angle = true;
+    start = index + 1;
+    index = start;
+    while (index < raw.length) {
+      const char = raw[index];
+      if (char === '\\' && index + 1 < raw.length) {
+        index += 2;
+        continue;
+      }
+      if (char === '\n' || char === '\r') return null;
+      if (char === '>') break;
+      index++;
+    }
+    if (index >= raw.length || raw[index] !== '>') return null;
+    end = index;
+  } else {
+    let parenDepth = 0;
+    while (index < raw.length) {
+      const char = raw[index];
+      if (char === '\\' && index + 1 < raw.length) {
+        index += 2;
+        continue;
+      }
+      if (/[ \t\r\n]/.test(char)) break;
+      if (char === '(') parenDepth++;
+      else if (char === ')') {
+        if (parenDepth === 0) break;
+        parenDepth--;
+      }
+      index++;
+    }
+    end = index;
+  }
+  const token = raw.slice(start, end);
+  const unescaped = unescapeMarkdown(token);
+  if (unescaped !== url && token !== url) {
+    try {
+      if (decodeURI(unescaped) !== url && encodeURI(url) !== unescaped) return null;
+    } catch {
+      return null;
+    }
+  }
+  return { start, end, angle };
+}
 
 function visit(node: Ast, callback: (node: Ast) => void) {
   if (!node || typeof node !== 'object') return;
@@ -60,9 +150,8 @@ function markdownRefs(file: DiskFile, warnings: string[]): Ref[] {
     if (typeof start !== 'number' || typeof end !== 'number') return;
     const raw = file.content.slice(start, end);
     if (['link', 'image', 'definition'].includes(node.type || '') && node.url && !external(node.url)) {
-      const after = node.type === 'definition' ? raw.indexOf(']:') + 2 : raw.indexOf('](') + 2;
-      const at = raw.indexOf(node.url, Math.max(0, after));
-      if (at >= 0) refs.push({ value: node.url, start: start + at, end: start + at + node.url.length, quoted: false });
+      const found = findDestination(raw, node.type!, node.url);
+      if (found) refs.push({ value: node.url, start: start + found.start, end: start + found.end, quoted: false, angle: found.angle });
     }
     if (node.type === 'mdxjsEsm') moduleRefs(raw, start, refs, warnings, file.path);
     if (node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement') {
@@ -129,10 +218,10 @@ function replacement(ref: Ref, doc: string, paths: Set<string>, from: string, to
   const target = movedPath(found.target, from, to);
   if (nextDoc === doc && target === found.target) return null;
   let outputTarget = target;
-  if (!found.exact) outputTarget = found.index ? parent(target) : target.replace(/\.(mdx?|[jt]sx?)$/, '');
+  if (!found.exact) outputTarget = found.index ? parent(target) : target.replace(/\.(mdx?|[jt]sx?)$/i, '');
   let output = found.url.startsWith('/') ? '/' + outputTarget : relative(parent(nextDoc), outputTarget);
   if (!output.startsWith('.') && !output.startsWith('/') && (ref.module || found.url.startsWith('./'))) output = './' + output;
-  if (!ref.module) output = encodePath(output);
+  if (!ref.module) output = ref.angle ? encodePath(output) : encodeBarePath(output);
   output += found.suffix;
   return write(output);
 }
@@ -169,7 +258,7 @@ export function planMove(files: DiskFile[], from: string, to: string, directorie
       if (!found) return [value];
       const target = movedPath(found.target, from, to);
       if (target === found.target && nextDoc === metadata.file.path) return [value];
-      let output = relative(parent(nextDoc), found.exact ? target : found.index ? parent(target) : target.replace(/\.mdx?$/, ''));
+      let output = relative(parent(nextDoc), found.exact ? target : found.index ? parent(target) : target.replace(/\.mdx?$/i, ''));
       if (output.startsWith('../')) return [];
       if (output.startsWith('./')) output = output.slice(2);
       return [prefix + output];
@@ -180,8 +269,8 @@ export function planMove(files: DiskFile[], from: string, to: string, directorie
   if (oldParent !== newParent) {
     const destinationMeta = metaArrays.get((newParent ? newParent + '/' : '') + 'meta.json');
     const oldMeta = metaArrays.get((oldParent ? oldParent + '/' : '') + 'meta.json');
-    const oldSlug = basename(from).replace(/\.mdx?$/, '');
-    const newSlug = basename(to).replace(/\.mdx?$/, '');
+    const oldSlug = basename(from).replace(/\.mdx?$/i, '');
+    const newSlug = basename(to).replace(/\.mdx?$/i, '');
     if (destinationMeta && oldMeta?.array.values.includes(oldSlug) && !destinationMeta.next.includes(newSlug)) destinationMeta.next.push(newSlug);
   }
   for (const file of files) {
@@ -195,12 +284,12 @@ export function planMove(files: DiskFile[], from: string, to: string, directorie
           const value = multiline ? '[\n' + metadata.next.map(v => indent + '  ' + JSON.stringify(v)).join(',\n') + '\n' + indent + ']' : JSON.stringify(metadata.next);
           edits.push({ start: metadata.array.start, end: metadata.array.end, value });
         }
-      } else if (/\.(md|mdx)$/.test(file.path)) {
+      } else if (/\.(md|mdx)$/i.test(file.path)) {
         for (const ref of markdownRefs(file, warnings)) {
           const value = replacement(ref, file.path, paths, from, to, warnings, route);
           if (value !== null) edits.push({ start: ref.start, end: ref.end, value });
         }
-      } else if (/\.[jt]sx?$|\.mjs$/.test(file.path)) {
+      } else if (/\.[jt]sx?$|\.mjs$/i.test(file.path)) {
         const refs: Ref[] = [];
         moduleRefs(file.content, 0, refs, warnings, file.path);
         for (const ref of refs) {

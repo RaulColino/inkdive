@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { parse, schema, serialize } from '../engine';
-import { blockRangeAtNode, dropBlockRangeTransaction, focusedBlockRange, moveBlockRangeTransaction, selectedBlockRange, selectionForBlockRange } from './block-ranges';
+import { blockRangeAtNode, dropBlockRangeTransaction, focusedBlockRange, hoveredBlockAt, moveBlockRangeTransaction, selectedBlockRange, selectionForBlockRange } from './block-ranges';
 
 function fixture(source: string) {
   const parsed = parse(source);
@@ -58,4 +58,41 @@ it('treats a drop inside the original range as a no-op', () => {
   const { state, positions } = fixture('First.\n\nSecond.\n');
   const range = blockRangeAtNode(state.doc, positions['First.'])!;
   expect(dropBlockRangeTransaction(state, range, range.from + 2)).toBeNull();
+});
+it('resolves hovered blocks cleanly across paragraphs, atoms, lists, tables, and components', () => {
+  const page = fixture(
+    '---\ntitle: Test\n---\n\nParagraph.\n\n```drawio\n<mxfile/>\n```\n\n- First\n- Second\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n<Callout title="Note">\n  Body.\n</Callout>\n\n<Cards>\n  <Card title="One">Text</Card>\n</Cards>\n'
+  );
+  const { doc } = page.state;
+  const findPos = (type: string, text?: string) => {
+    let found = -1;
+    doc.descendants((node, pos) => {
+      if (found < 0 && node.type.name === type && (text === undefined || node.textContent === text)) found = pos;
+    });
+    return found;
+  };
+  const para = findPos('paragraph', 'Paragraph.');
+  expect(hoveredBlockAt(doc, para + 2)).toEqual(blockRangeAtNode(doc, para));
+  expect(hoveredBlockAt(doc, 0, 0)).toBeNull();
+  const diagram = findPos('drawio');
+  expect(hoveredBlockAt(doc, diagram, diagram)).toEqual(blockRangeAtNode(doc, diagram));
+  const secondItem = findPos('listItem', 'Second');
+  const secondPara = findPos('paragraph', 'Second');
+  expect(hoveredBlockAt(doc, secondPara + 2)).toEqual(blockRangeAtNode(doc, secondItem));
+  const table = findPos('table');
+  const cellPara = findPos('paragraph', '1');
+  expect(hoveredBlockAt(doc, cellPara + 1)).toEqual(blockRangeAtNode(doc, table));
+  const callout = findPos('Callout');
+  let calloutTitle = -1;
+  doc.nodeAt(callout)!.descendants((node, rel) => {
+    if (calloutTitle < 0 && node.type.name === 'mdxInlineRegion') calloutTitle = callout + 1 + rel;
+  });
+  expect(hoveredBlockAt(doc, calloutTitle + 1)).toEqual(blockRangeAtNode(doc, callout));
+  const cards = findPos('Cards');
+  const card = findPos('Card');
+  let cardTitle = -1;
+  doc.nodeAt(card)!.descendants((node, rel) => {
+    if (cardTitle < 0 && node.type.name === 'mdxInlineRegion') cardTitle = card + 1 + rel;
+  });
+  expect(hoveredBlockAt(doc, cardTitle + 1)).toEqual(blockRangeAtNode(doc, cards));
 });

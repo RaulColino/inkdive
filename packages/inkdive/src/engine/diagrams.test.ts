@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEngine, diagrams, parse, serialize, withDiagramPng } from './index';
-import { diagramNodes, settingOf, withSetting } from './diagrams';
+import { diagramNodes, outdatedPngs, settingOf, withSetting } from './diagrams';
 
 const fence = '`'.repeat(3), drawing = (id: string) => `<mxfile><diagram id="${id}">7Vhdb</diagram></mxfile>`;
 const block = (id: string, info = 'drawio', indent = '') => [fence + info, drawing(id), fence].map(line => indent + line).join('\n');
@@ -66,6 +66,26 @@ describe('the PNG of a diagram', () => {
     expect(() => withDiagramPng(page, 4, 'media/1')).toThrow('no diagram number 4');
     expect(() => withDiagramPng(page, 0, 'media/"1"')).toThrow('quotes or line breaks');
     expect(() => withDiagramPng(page, 0, 'media/1\n')).toThrow('quotes or line breaks');
+  });
+});
+
+describe('a picture that shows another drawing', () => {
+  const diagram = (xml: string, png?: string) => ({ xml, meta: png ? 'png=' + png : null, ...png && { png } });
+  it('is found by its path: the page had it with a drawing that is not this one', () => {
+    const before = [diagram('A', 'media/1'), diagram('B', 'media/2'), diagram('C')];
+    expect(outdatedPngs(before, before)).toEqual([]);
+    expect(outdatedPngs(before, [diagram('A2', 'media/1'), diagram('B', 'media/2'), diagram('C2')])).toEqual([0]);
+    // In another order, with one removed and one added.
+    expect(outdatedPngs(before, [diagram('D'), diagram('B2', 'media/2'), diagram('A', 'media/1')])).toEqual([1]);
+  });
+  it('is not one that the page did not have, or that still stands by its drawing', () => {
+    const before = [diagram('A', 'media/1')];
+    // A new picture for a new drawing, and a picture for a diagram that had none.
+    expect(outdatedPngs(before, [diagram('A2', 'media/9')])).toEqual([]);
+    expect(outdatedPngs([diagram('A')], [diagram('A', 'media/1')])).toEqual([]);
+    // A copy with another drawing has the wrong picture, and the diagram that it was copied from keeps its own.
+    expect(outdatedPngs(before, [diagram('A', 'media/1'), diagram('A2', 'media/1')])).toEqual([1]);
+    expect(outdatedPngs([], [diagram('A', 'media/1')])).toEqual([]);
   });
 });
 

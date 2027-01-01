@@ -42,6 +42,11 @@ it('takes the picture of a diagram back as a new value, and keeps it in later ed
   expect(editorOf(host).state.selection.from).toBe(6);
   await typeAt(editorOf(host), 1, 'More ');
   expect(current).toBe(`More Text!.\n\n${fence}drawio png=media/1 width=5\n<mxfile/>\n${fence}\n`);
+  // A new value is the host's own text. If it changes a drawing, the picture is the host's to change too.
+  const replaced = current.replace('<mxfile/>', '<mxfile><diagram/></mxfile>');
+  await act(async () => set(replaced)); await wait();
+  await typeAt(editorOf(host), 1, 'And ');
+  expect(current).toBe('And ' + replaced);
 });
 it('saves after a pause and with the keyboard, and shows errors', async () => {
   const saved: string[] = []; let fail = false;

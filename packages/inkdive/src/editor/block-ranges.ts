@@ -6,6 +6,8 @@ import { dropPoint } from '@tiptap/pm/transform';
 
 export interface BlockRange { from: number; to: number }
 const fixedNodes = new Set(['frontmatter', 'mdxjsEsm', 'mdxInlineRegion', 'mdxBlockRegion']);
+const listItems = new Set(['listItem', 'taskItem']);
+const listWrappers = new Set(['bulletList', 'orderedList', 'taskList']);
 /** Parts that stay where they are, including components that only exist inside another, such as Card and Tab. */
 export const isFixed = (node: ProseMirrorNode) => fixedNodes.has(node.type.name) || 'tight' in node.attrs && !node.type.spec.group;
 
@@ -13,6 +15,38 @@ export function blockRangeAtNode(doc: ProseMirrorNode, position: number): BlockR
   if (position < 0 || position >= doc.content.size) return null;
   const node = doc.nodeAt(position);
   return node?.isBlock && !isFixed(node) ? { from: position, to: position + node.nodeSize } : null;
+}
+
+/** Target the block under a pointer position, skipping fixed regions and table internals. */
+export function hoveredBlockAt(doc: ProseMirrorNode, position: number, inside = -1): BlockRange | null {
+  if (inside >= 0 && inside < doc.content.size) {
+    const direct = doc.nodeAt(inside);
+    if (direct?.isBlock && direct.isAtom) return blockRangeAtNode(doc, inside);
+  }
+  if (!doc.content.size) return null;
+  const at = doc.resolve(Math.max(0, Math.min(position, doc.content.size)));
+  if (!at.depth) {
+    if (at.nodeAfter?.isBlock) return blockRangeAtNode(doc, at.pos);
+    if (at.nodeBefore?.isBlock) return blockRangeAtNode(doc, at.pos - at.nodeBefore.nodeSize);
+    return null;
+  }
+  let maxDepth = at.depth;
+  for (let depth = 1; depth <= at.depth; depth++) {
+    if (at.node(depth).type.name === 'table') {
+      maxDepth = depth;
+      break;
+    }
+  }
+  for (let depth = maxDepth; depth >= 1; depth--) {
+    const node = at.node(depth);
+    if (!node.isBlock || isFixed(node)) continue;
+    if (['tableRow', 'tableCell', 'tableHeader'].includes(node.type.name)) continue;
+    const parent = at.node(depth - 1);
+    if (listItems.has(parent.type.name) && at.index(depth - 1) === 0) continue;
+    if (listWrappers.has(node.type.name) && maxDepth > depth) continue;
+    return blockRangeAtNode(doc, at.before(depth));
+  }
+  return null;
 }
 
 function blockAtPosition(doc: ProseMirrorNode, position: number): BlockRange | null {

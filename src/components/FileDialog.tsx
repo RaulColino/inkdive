@@ -40,7 +40,7 @@ export function FileDialog({ action, working, workspace, onChange, onSubmit, onC
       {kind === 'delete'
         ? <p>This item will move to your workspace’s recovery folder. You can restore the last deletion from Workspace options.</p>
         : <label className="path-input-label">Path inside {workspace}
-          <input value={value} disabled={working || !!plan} placeholder="guides/new-page.mdx"
+          <input id="file-dialog-path" name="path" value={value} disabled={working || !!plan} placeholder="guides/new-page.mdx"
             onChange={event => onChange({ ...action, value: event.target.value, error: undefined })}
             onFocus={event => { if (!plan) event.currentTarget.select(); }}/>
         </label>}

@@ -5,8 +5,8 @@ import { isMissing, message } from './errors';
 // The rules for an open page: what its text and status become after each event.
 // `source` is the text in the editor, `saved` is the last text known to be on disk, and `disk` is a newer one that conflicts.
 
-export const isPage = (path: string) => /\.mdx?$/.test(path);
-export const isText = (path: string) => /\.(mdx?|json|[jt]sx?|mjs|css|svg|txt|ya?ml)$/.test(path);
+export const isPage = (path: string) => /\.mdx?$/i.test(path);
+export const isText = (path: string) => /\.(mdx?|json|[jt]sx?|mjs|css|svg|txt|ya?ml)$/i.test(path);
 export const unsaved = (tab: DocumentTab) => tab.source !== tab.saved;
 
 /** Without `disk`, the file is gone and only its draft is left. */

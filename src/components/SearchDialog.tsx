@@ -14,7 +14,7 @@ export function SearchDialog({ files, onOpen, onClose }: { files: Entry[]; onOpe
     <div ref={dialog} className="search-dialog" role="dialog" aria-modal="true" aria-label="Search files">
       <div className="search-field">
         <Search size={19}/>
-        <input placeholder="Search your pages…" value={query} onChange={event => setQuery(event.target.value)}
+        <input id="search-pages-query" name="query" placeholder="Search your pages…" value={query} onChange={event => setQuery(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter' && results[0]) onOpen(results[0].path); }}/>
         <kbd>esc</kbd>
         <IconButton label="Close search" onClick={onClose}><X size={18}/></IconButton>
@@ -22,7 +22,7 @@ export function SearchDialog({ files, onOpen, onClose }: { files: Entry[]; onOpe
       <div className="search-results">
         {results.slice(0, 30).map(({ path, name }) => <button key={path} onClick={() => onOpen(path)}>
           <FileText size={17}/>
-          <span>{name.replace(/\.mdx?$/, '')}<small>{parent(path) || 'Documentation'}</small></span>
+          <span>{name.replace(/\.mdx?$/i, '')}<small>{parent(path) || 'Documentation'}</small></span>
           <ArrowUpRight size={14}/>
         </button>)}
         {!results.length && <p>No pages found.</p>}

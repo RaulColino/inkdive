@@ -91,3 +91,51 @@ it('reports outside changes', async () => {
   });
   expect(await event).toContain('"path":"index.mdx"');
 });
+it('reads, writes, and watches uppercase .MDX files', async () => {
+  fs.writeFileSync(path.join(docs, 'README.MDX'), '# Upper\n');
+  expect(await get('README.MDX')).toMatchObject({ status: 200, json: { content: '# Upper\n' } });
+  let writing = false;
+  let saved: Promise<{ status: number; headers: http.IncomingHttpHeaders; json: any }> | undefined;
+  const event = new Promise<string>((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: '/__inkdive/events' }, response => {
+      response.on('data', chunk => {
+        if (writing && String(chunk).startsWith('data:')) {
+          resolve(String(chunk));
+          response.destroy();
+        }
+      });
+      setTimeout(() => {
+        writing = true;
+        saved = put('README.MDX', '# Updated\n', '# Upper\n');
+      }, 200);
+    }).on('error', reject);
+  });
+  expect(await event).toContain('"path":"README.MDX"');
+  expect((await saved)?.status).toBe(200);
+  expect(read('README.MDX')).toBe('# Updated\n');
+});
+it('returns 404 when the configured root folder does not exist', async () => {
+  const missingServer = await createServer({
+    root: project,
+    configFile: false,
+    logLevel: 'silent',
+    server: { host: '127.0.0.1', port: 0 },
+    optimizeDeps: { noDiscovery: true },
+    plugins: [inkdive({ root: 'missing-docs' })],
+  });
+  await missingServer.listen();
+  const missingPort = (missingServer.httpServer!.address() as { port: number }).port;
+  try {
+    const result = await new Promise<{ status: number; json: any }>((resolve, reject) => {
+      const request = http.request({ host: '127.0.0.1', port: missingPort, method: 'GET', path: '/__inkdive/file?path=index.mdx', headers: { 'x-inkdive': '1' } }, response => {
+        let text = '';
+        response.on('data', chunk => { text += chunk; }).on('end', () => resolve({ status: response.statusCode!, json: JSON.parse(text) }));
+      });
+      request.on('error', reject);
+      request.end();
+    });
+    expect(result.status).toBe(404);
+  } finally {
+    await missingServer.close();
+  }
+});

@@ -1,6 +1,6 @@
 [package]
 name = "inkdive"
-version = "0.1.0"
+version = "0.2.0"
 description = "A visual editor for Markdown and MDX documentation"
 edition = "2021"
 license = "MIT"

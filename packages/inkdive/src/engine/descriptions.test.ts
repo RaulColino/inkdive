@@ -60,6 +60,11 @@ describe('the description of an image', () => {
       expect(read(described(written, 'plain'))).toBe('plain');
     }
   });
+  it('can be missed by a site that reads the page, as the README shows', () => {
+    const imagesIn = (node: JSONContent): JSONContent[] => node.type === 'image' ? [node] : (node.content ?? []).flatMap(imagesIn);
+    const undescribed = (page: string) => imagesIn(parse(page).doc).filter(image => !image.attrs!.alt?.trim()).map(image => image.attrs!.src);
+    expect(undescribed('![Logo](a.png)\n\n- ![](b.png)\n\n> ![ ](c.png)\n\n| A |\n| - |\n| ![](d.png) |\n\n<Callout>\n  ![](e.png) and ![Plan](f.png)\n</Callout>\n')).toEqual(['b.png', 'c.png', 'd.png', 'e.png']);
+  });
   it('comes back unchanged for any mix of those characters', () => {
     // The same mixes on every run.
     let seed = 20270101;

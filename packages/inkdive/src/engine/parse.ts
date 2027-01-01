@@ -176,6 +176,18 @@ function blocks(nodes: Tree[], context: Context): JSONContent[] {
   });
 }
 
+/** Parse only the normalized document structure, without snapshot or style metadata. */
+export function parseDoc(language: Language, input: string): JSONContent {
+  const crlf = /\r\n/.test(input) && !/[^\r]\n/.test(input);
+  const mark = input.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const text = input.slice(mark.length);
+  const source = crlf ? text.replace(/\r\n/g, '\n') : text;
+  const tree = readTree(source);
+  const context: Context = { ...language, source, quoted: false };
+  const content = unwrap(tree.children!, language.specs).map(node => normalize(language.schema, block(node, context)));
+  return { type: 'doc', content: content.length ? content : [{ type: 'paragraph' }] };
+}
+
 export function parseWith(language: Language, input: string): { doc: JSONContent; snapshot: Snapshot } {
   // Offsets are simpler with one kind of line ending. The original is restored when writing.
   const crlf = /\r\n/.test(input) && !/[^\r]\n/.test(input);

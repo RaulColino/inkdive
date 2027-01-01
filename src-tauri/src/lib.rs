@@ -1,15 +1,16 @@
 use base64::Engine;
 use notify::{RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
-use std::{fs, path::{Component, Path, PathBuf}, sync::Mutex, time::{SystemTime, UNIX_EPOCH}};
+use std::{fs, path::{Component, Path, PathBuf}, sync::{Arc, Mutex}, time::{SystemTime, UNIX_EPOCH}};
 use tauri::{http, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 type Result<T> = std::result::Result<T, String>;
+static LAST_STAMP: Mutex<u128> = Mutex::new(0);
 #[derive(Default)]
 struct Store { root: Option<PathBuf>, watcher: Option<notify::RecommendedWatcher> }
 #[derive(Default)]
-struct AppState(Mutex<Store>);
+struct AppState(Arc<Mutex<Store>>);
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 struct Entry { path: String, name: String, directory: bool, children: Vec<Entry> }
@@ -24,7 +25,13 @@ struct Journal { from: String, to: String, patches: Vec<Patch> }
 #[derive(Serialize, Deserialize)]
 struct Deleted { id: String, path: String }
 
-fn stamp() -> String { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos().to_string() }
+fn stamp() -> String {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let mut last = LAST_STAMP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let next = now.max(*last + 1);
+    *last = next;
+    next.to_string()
+}
 fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 fn rel(root: &Path, path: &Path) -> String { path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/") }
 fn internal(name: &str) -> bool { name.starts_with('.') || matches!(name, "node_modules" | "target" | "dist") }
@@ -146,28 +153,56 @@ fn recover(root: &Path) -> Result<bool> {
 }
 
 fn move_transaction(root: &Path, from: &str, to: &str, patches: &[Patch]) -> Result<()> {
+    let root_canon = root.canonicalize().map_err(err)?;
     let source = path_in(root, from, true)?;
-    if root.canonicalize().map_err(err)?.join(to).starts_with(&source) {
-        return Err("A folder cannot be moved inside itself.".into());
+    if source.is_dir() {
+        let mut walk = root_canon.clone();
+        for part in Path::new(to).parent().into_iter().flat_map(|p| p.components()) {
+            walk.push(part);
+            if walk == source || same_entry(&source, &walk) {
+                return Err("A folder cannot be moved inside itself.".into());
+            }
+        }
     }
     ensure_parent(root, to)?;
     let destination = path_in(root, to, false)?;
-    if destination.exists() && !same_entry(&source, &destination) { return Err("A file or folder already exists at that path.".into()); }
-    if destination.starts_with(&source) { return Err("A folder cannot be moved inside itself.".into()); }
+    let case_only = same_entry(&source, &destination);
+    if destination.exists() && !case_only {
+        return Err("A file or folder already exists at that path.".into());
+    }
+    if source.is_dir() && !case_only {
+        let mut ancestor = destination.parent();
+        while let Some(path) = ancestor {
+            if path == source || same_entry(&source, path) {
+                return Err("A folder cannot be moved inside itself.".into());
+            }
+            if path == root_canon {
+                break;
+            }
+            ancestor = path.parent();
+        }
+    }
     for patch in patches {
         let current = fs::read_to_string(path_in(root, &patch.path, true)?).map_err(err)?;
-        if current != patch.expected { return Err(format!("CONFLICT: {} changed while preparing this move.", patch.path)); }
+        if current != patch.expected {
+            return Err(format!("CONFLICT: {} changed while preparing this move.", patch.path));
+        }
     }
     let journal = Journal { from: from.into(), to: to.into(), patches: patches.to_vec() };
     atomic_write(&root.join(".inkdive-journal.json"), &serde_json::to_string(&journal).map_err(err)?)?;
     let result = (|| {
-        for patch in patches { atomic_write(&path_in(root, &patch.path, true)?, &patch.content)?; }
+        for patch in patches {
+            atomic_write(&path_in(root, &patch.path, true)?, &patch.content)?;
+        }
         fs::rename(&source, &destination).map_err(err)?;
         fs::remove_file(root.join(".inkdive-journal.json")).map_err(err)?;
         Ok(())
     })();
     if let Err(failure) = result {
-        return match recover(root) { Ok(_) => Err(failure), Err(recovery) => Err(format!("{failure}\n{recovery}")) };
+        return match recover(root) {
+            Ok(_) => Err(failure),
+            Err(recovery) => Err(format!("{failure}\n{recovery}")),
+        };
     }
     Ok(())
 }
@@ -183,39 +218,66 @@ fn recovery_dir(root: &Path) -> Result<PathBuf> {
 }
 
 #[tauri::command]
-fn open_workspace(root: String, app: tauri::AppHandle, state: tauri::State<AppState>) -> Result<Workspace> {
-    let root = PathBuf::from(root).canonicalize().map_err(err)?;
-    if !root.is_dir() { return Err("Choose a folder.".into()); }
-    let recovered = recover(&root)?;
-    let entries = list(&root, &root)?;
-    let watched_root = root.clone();
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        // Some systems also report when a file is read.
-        if let Some(event) = event.ok().filter(|event| !event.kind.is_access()) {
-            let paths: Vec<String> = event.paths.iter().filter_map(|path| {
-                let relative = rel(&watched_root, path);
-                if relative.split('/').any(internal) { None } else { Some(relative) }
-            }).collect();
-            if !paths.is_empty() { let _ = app.emit("workspace-changed", paths); }
+async fn open_workspace(root: String, app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Result<Workspace> {
+    let state = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = PathBuf::from(root).canonicalize().map_err(err)?;
+        if !root.is_dir() {
+            return Err("Choose a folder.".into());
         }
-    }).map_err(err)?;
-    watcher.watch(&root, RecursiveMode::Recursive).map_err(err)?;
-    let mut store = state.0.lock().map_err(err)?;
-    store.watcher = Some(watcher);
-    store.root = Some(root.clone());
-    Ok(Workspace { name: root.file_name().unwrap_or_default().to_string_lossy().into(), root: root.to_string_lossy().into(), entries, recovered })
+        let mut store = state.lock().map_err(err)?;
+        let recovered = recover(&root)?;
+        let entries = list(&root, &root)?;
+        let watched_root = root.clone();
+        let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+            // Some systems also report when a file is read.
+            if let Some(event) = event.ok().filter(|event| !event.kind.is_access()) {
+                let paths: Vec<String> = event.paths.iter().filter_map(|path| {
+                    let relative = rel(&watched_root, path);
+                    if relative.split('/').any(internal) { None } else { Some(relative) }
+                }).collect();
+                if !paths.is_empty() {
+                    let _ = app.emit("workspace-changed", paths);
+                }
+            }
+        }).map_err(err)?;
+        watcher.watch(&root, RecursiveMode::Recursive).map_err(err)?;
+        store.watcher = Some(watcher);
+        store.root = Some(root.clone());
+        Ok(Workspace {
+            name: root.file_name().unwrap_or_default().to_string_lossy().into(),
+            root: root.to_string_lossy().into(),
+            entries,
+            recovered,
+        })
+    }).await.map_err(err)?
 }
 
 #[tauri::command]
-fn list_workspace(state: tauri::State<AppState>) -> Result<Vec<Entry>> {
-    let store = state.0.lock().map_err(err)?; let root = active(&store)?; list(&root, &root)
+async fn list_workspace(state: tauri::State<'_, AppState>) -> Result<Vec<Entry>> {
+    let state = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = {
+            let store = state.lock().map_err(err)?;
+            active(&store)?
+        };
+        list(&root, &root)
+    }).await.map_err(err)?
 }
 #[tauri::command]
-fn read_file(path: String, state: tauri::State<AppState>) -> Result<DiskFile> {
-    let store = state.0.lock().map_err(err)?; let root = active(&store)?;
-    let file = path_in(&root, &path, true)?;
-    if fs::metadata(&file).map_err(err)?.len() > 5_000_000 { return Err("This file is larger than the editor's 5 MB text limit.".into()); }
-    Ok(DiskFile { path, content: fs::read_to_string(file).map_err(err)? })
+async fn read_file(path: String, state: tauri::State<'_, AppState>) -> Result<DiskFile> {
+    let state = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = {
+            let store = state.lock().map_err(err)?;
+            active(&store)?
+        };
+        let file = path_in(&root, &path, true)?;
+        if fs::metadata(&file).map_err(err)?.len() > 5_000_000 {
+            return Err("This file is larger than the editor's 5 MB text limit.".into());
+        }
+        Ok(DiskFile { path, content: fs::read_to_string(file).map_err(err)? })
+    }).await.map_err(err)?
 }
 /// Finder receives a validated path as one argument; filenames are never interpreted by a shell.
 fn finder_command(root: &Path, path: &str) -> Result<std::process::Command> {
@@ -226,87 +288,151 @@ fn finder_command(root: &Path, path: &str) -> Result<std::process::Command> {
 }
 #[tauri::command]
 async fn show_in_finder(path: String, state: tauri::State<'_, AppState>) -> Result<()> {
-    let mut command = {
-        let store = state.0.lock().map_err(err)?;
-        finder_command(&active(&store)?, &path)?
-    };
+    let state = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let root = {
+            let store = state.lock().map_err(err)?;
+            active(&store)?
+        };
+        let mut command = finder_command(&root, &path)?;
         let output = command.output().map_err(err)?;
-        if output.status.success() { return Ok(()); }
+        if output.status.success() {
+            return Ok(());
+        }
         let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
         Err(if detail.is_empty() { "Finder could not be opened.".into() } else { detail })
     }).await.map_err(err)?
 }
 #[tauri::command]
-fn write_file(path: String, content: String, expected: String, state: tauri::State<AppState>) -> Result<()> {
-    let store = state.0.lock().map_err(err)?; checked_write(&active(&store)?, &path, &content, &expected)
+async fn write_file(path: String, content: String, expected: String, state: tauri::State<'_, AppState>) -> Result<()> {
+    let state = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = state.lock().map_err(err)?;
+        checked_write(&active(&store)?, &path, &content, &expected)
+    }).await.map_err(err)?
 }
 #[tauri::command]
-fn create_entry(path: String, directory: bool, content: String, state: tauri::State<AppState>) -> Result<()> {
-    let store = state.0.lock().map_err(err)?; let root = active(&store)?;
-    ensure_parent(&root, &path)?;
-    let target = path_in(&root, &path, false)?;
-    if target.exists() { return Err("A file or folder already exists at that path.".into()); }
-    if directory { fs::create_dir(target).map_err(err) } else {
-        use std::io::Write;
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(target).map_err(err)?;
-        file.write_all(content.as_bytes()).map_err(err)
+async fn create_entry(path: String, directory: bool, content: String, state: tauri::State<'_, AppState>) -> Result<()> {
+    let state = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = state.lock().map_err(err)?;
+        let root = active(&store)?;
+        ensure_parent(&root, &path)?;
+        let target = path_in(&root, &path, false)?;
+        if target.exists() {
+            return Err("A file or folder already exists at that path.".into());
+        }
+        if directory {
+            fs::create_dir(target).map_err(err)
+        } else {
+            use std::io::Write;
+            let mut file = fs::OpenOptions::new().write(true).create_new(true).open(target).map_err(err)?;
+            file.write_all(content.as_bytes()).map_err(err)
+        }
+    }).await.map_err(err)?
+}
+#[tauri::command]
+async fn move_entry(from: String, to: String, patches: Vec<Patch>, state: tauri::State<'_, AppState>) -> Result<()> {
+    let state = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = state.lock().map_err(err)?;
+        move_transaction(&active(&store)?, &from, &to, &patches)
+    }).await.map_err(err)?
+}
+#[tauri::command]
+async fn delete_entry(path: String, state: tauri::State<'_, AppState>) -> Result<Deleted> {
+    let state = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = state.lock().map_err(err)?;
+        let root = active(&store)?;
+        let target = path_in(&root, &path, true)?;
+        let trash = recovery_dir(&root)?;
+        let id = stamp();
+        let deleted = Deleted { id: id.clone(), path };
+        atomic_write(&trash.join(format!("{id}.json")), &serde_json::to_string(&deleted).map_err(err)?)?;
+        fs::rename(target, trash.join(&id)).map_err(err)?;
+        Ok(deleted)
+    }).await.map_err(err)?
+}
+#[tauri::command]
+async fn restore_entry(id: String, state: tauri::State<'_, AppState>) -> Result<String> {
+    if !id.chars().all(|c| c.is_ascii_digit()) {
+        return Err("Invalid recovery entry.".into());
     }
-}
-#[tauri::command]
-fn move_entry(from: String, to: String, patches: Vec<Patch>, state: tauri::State<AppState>) -> Result<()> {
-    let store = state.0.lock().map_err(err)?; move_transaction(&active(&store)?, &from, &to, &patches)
-}
-#[tauri::command]
-fn delete_entry(path: String, state: tauri::State<AppState>) -> Result<Deleted> {
-    let store = state.0.lock().map_err(err)?; let root = active(&store)?;
-    let target = path_in(&root, &path, true)?;
-    let trash = recovery_dir(&root)?;
-    let id = stamp();
-    let deleted = Deleted { id: id.clone(), path };
-    atomic_write(&trash.join(format!("{id}.json")), &serde_json::to_string(&deleted).map_err(err)?)?;
-    fs::rename(target, trash.join(&id)).map_err(err)?;
-    Ok(deleted)
-}
-#[tauri::command]
-fn restore_entry(id: String, state: tauri::State<AppState>) -> Result<String> {
-    if !id.chars().all(|c| c.is_ascii_digit()) { return Err("Invalid recovery entry.".into()); }
-    let store = state.0.lock().map_err(err)?; let root = active(&store)?;
-    let trash = recovery_dir(&root)?;
-    let deleted: Deleted = serde_json::from_str(&fs::read_to_string(trash.join(format!("{id}.json"))).map_err(err)?).map_err(err)?;
-    let target = path_in(&root, &deleted.path, false)?;
-    if target.exists() { return Err("The original path is already occupied. Rename it before restoring.".into()); }
-    fs::rename(trash.join(&id), target).map_err(err)?;
-    fs::remove_file(trash.join(format!("{id}.json"))).map_err(err)?;
-    Ok(deleted.path)
+    let state = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = state.lock().map_err(err)?;
+        let root = active(&store)?;
+        let trash = recovery_dir(&root)?;
+        let deleted: Deleted = serde_json::from_str(&fs::read_to_string(trash.join(format!("{id}.json"))).map_err(err)?).map_err(err)?;
+        let target = path_in(&root, &deleted.path, false)?;
+        if target.exists() {
+            return Err("The original path is already occupied. Rename it before restoring.".into());
+        }
+        fs::rename(trash.join(&id), target).map_err(err)?;
+        fs::remove_file(trash.join(format!("{id}.json"))).map_err(err)?;
+        Ok(deleted.path)
+    }).await.map_err(err)?
 }
 fn collect_text(root: &Path, entries: &[Entry], files: &mut Vec<DiskFile>) -> Result<()> {
     for entry in entries {
-        if entry.directory { collect_text(root, &entry.children, files)?; }
-        else if ["md", "mdx", "json", "js", "jsx", "ts", "tsx", "mjs"].contains(&Path::new(&entry.path).extension().unwrap_or_default().to_str().unwrap_or("")) {
-            let path = path_in(root, &entry.path, true)?;
-            if fs::metadata(&path).map_err(err)?.len() <= 5_000_000 {
-                // One file in another encoding must not block every move in the project.
-                if let Ok(content) = String::from_utf8(fs::read(path).map_err(err)?) { files.push(DiskFile { path: entry.path.clone(), content }); }
+        if entry.directory {
+            collect_text(root, &entry.children, files)?;
+        } else {
+            let ext = Path::new(&entry.path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            if matches!(ext.as_str(), "md" | "mdx" | "json" | "js" | "jsx" | "ts" | "tsx" | "mjs") {
+                let path = path_in(root, &entry.path, true)?;
+                if fs::metadata(&path).map_err(err)?.len() <= 5_000_000 {
+                    // One file in another encoding must not block every move in the project.
+                    if let Ok(content) = String::from_utf8(fs::read(path).map_err(err)?) {
+                        files.push(DiskFile { path: entry.path.clone(), content });
+                    }
+                }
             }
         }
     }
     Ok(())
 }
 #[tauri::command]
-fn read_workspace_text(state: tauri::State<AppState>) -> Result<Vec<DiskFile>> {
-    let store = state.0.lock().map_err(err)?; let root = active(&store)?;
-    let mut files = vec![]; collect_text(&root, &list(&root, &root)?, &mut files)?; Ok(files)
+async fn read_workspace_text(state: tauri::State<'_, AppState>) -> Result<Vec<DiskFile>> {
+    let state = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = {
+            let store = state.lock().map_err(err)?;
+            active(&store)?
+        };
+        let mut files = vec![];
+        collect_text(&root, &list(&root, &root)?, &mut files)?;
+        Ok(files)
+    }).await.map_err(err)?
+}
+fn image_data_in(root: &Path, path: &str) -> Result<String> {
+    let target = path_in(root, path, true)?;
+    let ext = target.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        _ => return Err("Unsupported image format.".into()),
+    };
+    if fs::metadata(&target).map_err(err)?.len() > 10_000_000 {
+        return Err("Image is too large.".into());
+    }
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(fs::read(target).map_err(err)?)))
 }
 #[tauri::command]
-fn image_data(path: String, state: tauri::State<AppState>) -> Result<String> {
-    let store = state.0.lock().map_err(err)?; let root = active(&store)?;
-    let target = path_in(&root, &path, true)?;
-    let mime = match target.extension().and_then(|e| e.to_str()).unwrap_or("") {
-        "svg" => "image/svg+xml", "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", _ => return Err("Unsupported image format.".into())
-    };
-    if fs::metadata(&target).map_err(err)?.len() > 10_000_000 { return Err("Image is too large.".into()); }
-    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(fs::read(target).map_err(err)?)))
+async fn image_data(path: String, state: tauri::State<'_, AppState>) -> Result<String> {
+    let state = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = {
+            let store = state.lock().map_err(err)?;
+            active(&store)?
+        };
+        image_data_in(&root, &path)
+    }).await.map_err(err)?
 }
 #[tauri::command]
 async fn export_pdf(app: tauri::AppHandle, name: String, data: Vec<u8>) -> Result<bool> {
@@ -321,17 +447,23 @@ async fn export_pdf(app: tauri::AppHandle, name: String, data: Vec<u8>) -> Resul
     }).await.map_err(err)?
 }
 #[tauri::command]
-fn sample_path(app: tauri::AppHandle) -> Result<String> {
-    let bundled = app.path().resource_dir().map_err(err)?.join("samples");
-    if bundled.exists() {
-        // Copy bundled samples to a writable per-user folder on first use.
-        let target = app.path().app_data_dir().map_err(err)?.join("Sample documentation");
-        if !target.exists() { copy_dir(&bundled, &target).map_err(err)?; }
-        return Ok(target.to_string_lossy().into());
-    }
-    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../samples");
-    if dev.exists() { return Ok(dev.canonicalize().map_err(err)?.to_string_lossy().into()); }
-    Err("Sample files were not included in this build.".into())
+async fn sample_path(app: tauri::AppHandle) -> Result<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bundled = app.path().resource_dir().map_err(err)?.join("samples");
+        if bundled.exists() {
+            // Copy bundled samples to a writable per-user folder on first use.
+            let target = app.path().app_data_dir().map_err(err)?.join("Sample documentation");
+            if !target.exists() {
+                copy_dir(&bundled, &target).map_err(err)?;
+            }
+            return Ok(target.to_string_lossy().into());
+        }
+        let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../samples");
+        if dev.exists() {
+            return Ok(dev.canonicalize().map_err(err)?.to_string_lossy().into());
+        }
+        Err("Sample files were not included in this build.".into())
+    }).await.map_err(err)?
 }
 /// The bundled draw.io editor runs at drawio://localhost, apart from the app. It may only load its own files.
 const DRAWIO_POLICY: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'self'";
@@ -340,7 +472,8 @@ fn drawio_file(folder: &Path, path: &str) -> http::Response<Vec<u8>> {
     let path = path.trim_start_matches('/').replace("%20", " ");
     let relative = Path::new(&path);
     let content = if relative.components().all(|c| matches!(c, Component::Normal(_))) { fs::read(folder.join(relative)).ok() } else { None };
-    let kind = match relative.extension().and_then(|e| e.to_str()).unwrap_or_default() {
+    let ext = relative.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let kind = match ext.as_str() {
         "html" => "text/html", "js" => "text/javascript", "css" => "text/css", "txt" => "text/plain; charset=utf-8", "json" => "application/json",
         "svg" => "image/svg+xml", "png" => "image/png", "gif" => "image/gif", "jpg" => "image/jpeg", "ico" => "image/x-icon", "ttf" => "font/ttf", "xml" => "text/xml", _ => "application/octet-stream",
     };
@@ -475,5 +608,49 @@ mod tests {
     #[test] fn recovery_cannot_escape_through_a_symlink() {
         let dir=tempfile::tempdir().unwrap();
         #[cfg(unix)] { std::os::unix::fs::symlink("/tmp",dir.path().join(".inkdive-trash")).unwrap(); assert!(recovery_dir(dir.path()).is_err()); }
+    }
+    #[test] fn reads_uppercase_image_and_text_extensions() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("PHOTO.PNG"), b"\x89PNG").unwrap();
+        fs::write(dir.path().join("Diagram.SVG"), "<svg/>").unwrap();
+        fs::write(dir.path().join("IMAGE.AVIF"), b"avif").unwrap();
+        fs::write(dir.path().join("README.MDX"), "# Hi").unwrap();
+        fs::write(dir.path().join("NOTES.MD"), "# Notes").unwrap();
+        assert!(image_data_in(dir.path(), "PHOTO.PNG").unwrap().starts_with("data:image/png;base64,"));
+        assert!(image_data_in(dir.path(), "Diagram.SVG").unwrap().starts_with("data:image/svg+xml;base64,"));
+        assert!(image_data_in(dir.path(), "IMAGE.AVIF").unwrap().starts_with("data:image/avif;base64,"));
+        let mut files = vec![];
+        collect_text(dir.path(), &list(dir.path(), dir.path()).unwrap(), &mut files).unwrap();
+        let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+        assert!(names.contains(&"README.MDX"));
+        assert!(names.contains(&"NOTES.MD"));
+    }
+    #[test] fn renames_folder_when_only_capitalization_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("Guide")).unwrap();
+        fs::write(dir.path().join("Guide/index.mdx"), "# Guide").unwrap();
+        move_transaction(dir.path(), "Guide", "guide", &[]).unwrap();
+        let names: Vec<String> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into()).collect();
+        assert_eq!(names, vec!["guide"]);
+        assert!(dir.path().join("guide/index.mdx").exists());
+    }
+    #[test] fn rejects_case_insensitive_folder_self_move_without_creating_parents() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("Guide")).unwrap();
+        if same_entry(&dir.path().join("Guide"), &dir.path().join("guide")) {
+            assert!(move_transaction(dir.path(), "Guide", "guide/inside/new", &[]).is_err());
+            assert!(!dir.path().join("Guide/inside").exists());
+        }
+    }
+    #[test] fn stamp_is_monotonic_and_digits_only() {
+        let stamps: Vec<String> = (0..16).map(|_| stamp()).collect();
+        for s in &stamps {
+            assert!(!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()));
+        }
+        for pair in stamps.windows(2) {
+            let a: u128 = pair[0].parse().unwrap();
+            let b: u128 = pair[1].parse().unwrap();
+            assert!(b > a, "{b} should be greater than {a}");
+        }
     }
 }

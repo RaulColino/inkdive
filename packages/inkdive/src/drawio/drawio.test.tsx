@@ -193,6 +193,63 @@ test('a double-click in the description does not open draw.io, and Enter goes on
   await finish();
   await view.unmount();
 });
+const toSource = async (host: Element) => { if (!button(host, 'MDX source')) await click(host.querySelector('[aria-label="More tools"]')); await click(button(host, 'MDX source')); };
+const toPage = async (host: Element) => { await click(button(host, 'Visual editing')); await wait(120); };
+/** What typing in source view does. */
+const rewrite = (host: Element, text: string) => act(async () => {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(sourceOf(host), text);
+  sourceOf(host).dispatchEvent(new Event('input', { bubbles: true }));
+});
+const block = (label: string, info: string, indent = '') => [fence + info, ...xml(label).split('\n'), fence].map(line => indent + line).join('\n');
+test('forgets the picture of a diagram whose drawing was changed by hand in source view', async () => {
+  drawio = fakeDrawio();
+  const source = `# Title\n\n${block('Idea', 'drawio png=media/1 alt="An idea" width=640')}\n\n${block('Other', 'drawio png=media/2')}\n\n- Item\n\n${block('Nested', 'drawio png=media/3', '  ')}\n`;
+  const view = await open(source, { embedded: true });
+  await toSource(view.host);
+  // The first and the third drawing change. The second diagram only gets a description.
+  const typed = source.replace('value="Idea"', 'value="Plan"').replace('value="Nested"', 'value="Moved"').replace('drawio png=media/2', 'drawio png=media/2 alt="Other"');
+  await rewrite(view.host, typed);
+  // Nothing changes under the hands of someone who is typing.
+  expect([view.latest(), sourceOf(view.host).value]).toEqual([typed, typed]);
+  await toPage(view.host);
+  const written = typed.replace('drawio png=media/1 alt=', 'drawio alt=').replace('drawio png=media/3', 'drawio');
+  expect(view.latest()).toBe(written);
+  expect(view.changes.slice(-2)).toEqual([typed, written]);
+  expect([...view.host.querySelectorAll<HTMLImageElement>('.ink-diagram img')].map(image => image.alt)).toEqual(['An idea', 'Other', 'Diagram: Moved']);
+  // The page starts a new history there, so undo cannot bring the old picture back.
+  await act(async () => { editorOf(view.host).commands.undo(); });
+  expect(view.latest()).toBe(written);
+  await toSource(view.host);
+  expect(sourceOf(view.host).value).toBe(written);
+  // A drawing that was changed before has no picture to lose, and going back changes nothing more.
+  await rewrite(view.host, written.replace('value="Plan"', 'value="Plan B"'));
+  await toPage(view.host);
+  expect(view.latest()).toBe(written.replace('value="Plan"', 'value="Plan B"'));
+  await view.unmount();
+});
+test('keeps the picture of a diagram when its drawing is the same, or when a new picture came with the new drawing', async () => {
+  drawio = fakeDrawio();
+  const source = `# Title\n\n${block('Idea', 'drawio png=media/1')}\n\nAfter.\n`, view = await open(source, { embedded: true });
+  await toSource(view.host);
+  // Other text, and the first line of the diagram.
+  let typed = source.replace('# Title', '# Another title').replace('drawio png=media/1', 'drawio   png=media/1 width=300');
+  await rewrite(view.host, typed);
+  await toPage(view.host);
+  expect([view.latest(), view.changes.length]).toEqual([typed, 1]);
+  // A new drawing with a picture of its own, and a copy of the diagram with another drawing: only the copy has the wrong picture.
+  await toSource(view.host);
+  typed = typed.replace('value="Idea"', 'value="Plan"').replace('png=media/1', 'png=media/7') + `\n${block('Plan', 'drawio png=media/7')}\n\n${block('Copy', 'drawio png=media/7')}\n`;
+  await rewrite(view.host, typed);
+  await toPage(view.host);
+  expect(view.latest()).toBe(typed);
+  await toSource(view.host);
+  await rewrite(view.host, typed.replace('value="Copy"', 'value="Changed copy"'));
+  await toPage(view.host);
+  const [before, copy] = typed.replace('value="Copy"', 'value="Changed copy"').split(/(?=```drawio png=media\/7\n(?:.*\n){5}.*Changed copy)/);
+  expect(view.latest()).toBe(before + copy.replace('drawio png=media/7', 'drawio'));
+  expect(before).toContain('png=media/7\n');
+  await view.unmount();
+});
 test('keeps a change that arrives just after pressing Done', async () => {
   drawio = fakeDrawio();
   const view = await open(page(xml('Idea')));

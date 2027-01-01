@@ -15,8 +15,10 @@ The [2026-12-31 verification report](verification-report.md) records the current
 - reference repair, site links, `public/` files, and metadata ordering
 - block selection, dragging, and handle preferences
 - diagrams: exact text, editing, undo, unreadable drawings, and messages from other windows, with a stand-in for draw.io
-- pictures of diagrams: finding the diagrams of a page, writing and removing `png=…` without changing other blocks, forgetting it when a drawing changes, and drawing a PNG, with the same stand-in
+- pictures of diagrams: finding the diagrams of a page, writing and removing `png=…` without changing other blocks, forgetting it when a drawing changes in the editor or by hand in source view, and drawing a PNG, with the same stand-in
 - image uploads: placeholders, pasting, dropping, and choosing files, several images at once, failed uploads, and pages that change meanwhile, with stand-ins for the clipboard, the pointer, and the file chooser
+- descriptions of images and diagrams: typing that reaches the page at once, the caret in the middle of a text, Enter, undo and redo, words that are being composed, pasted line breaks, quotes in a diagram's description, pages that cannot be edited, and characters that are special in Markdown, which come back unchanged from every place an image can stand
+- the editor's texts: none is left outside the labels, Spanish has every one, and the language can change while a page is open, also for an image that is uploading
 - the website component: server rendering, controlled use, saving, errors, custom components, and forms
 - the dev server plugin on a real server: conflicts, paths outside the content folder, links, and requests from other sites
 
@@ -38,9 +40,18 @@ example has a web release build, and CI pins Flutter 3.50.4 for these checks.
 ## Not covered
 
 - The native folder picker was checked in the packaged app. Pointer dragging passed in Chromium; native block/file-tree dragging still needs a manual packaged-app check because pointer automation failed in the current environment.
-- Image uploads and `drawDiagram` have not run in a real browser. The tests stand in for the clipboard, the place under the pointer, the file chooser, and draw.io, so the white background that draw.io is asked for has not been seen in a picture.
+- Real file-chooser dialogs and OS file drops for image uploads have not run in a real browser. Synthetic clipboard paste uploads and `drawDiagram` PNG export (including the solid white `#ffffff` background at 2× resolution) were checked in real Chrome.
+- Real hardware input-method (IME) composition inside description fields has not run in a real browser. Layout, auto-grow height, middle-of-text caret stability, mouse text selection without dragging the image, warning state, `Tab` focus order, and `Enter` continuation were checked in real Chrome.
 - Windows and Linux builds of the Tauri app are not configured.
 - Flutter checks use headless native widget tests and a web release build. Full iOS/Android app runs, manual screen-reader audits, and every platform/font combination have not been verified.
+
+## Real Chrome check (2027-01-01)
+
+Run against the live Vite dev server (`http://127.0.0.1:1420/`) with the bundled draw.io 33.0.9:
+
+- **Hover block handle (`HoverBlockHandle`):** enabling **Show handle on hover** turned off click/focus; the handle tracked headings, paragraphs, checklist items, tables, callout titles, and callout body paragraphs; stayed hidden over frontmatter/import preamble blocks; faded out on pointer leave; and pointer-dragged paragraphs reordered in visual and MDX source modes with undo restoring the original order.
+- **Image and diagram description fields:** in `guides/writing.mdx`, the field below `./workflow.svg` grew vertically as text wrapped (26 px → 62 px, unclipped), kept the caret at the edited position, allowed mouse text selection (97 chars) without dragging the image, showed the warning state when cleared, returned focus to prose below the image on `Enter`, and was reachable via `Tab`. In `components.mdx`, the draw.io diagram rendered via `/drawio/index.html`, converted straight quotes to curly quotes (`alt="Overview “Save” flow"`), and kept its XML and preview intact.
+- **`drawDiagram` and `uploadImage`:** `drawDiagram` returned a 2× PNG (`204×104`, 3,251 bytes) with solid white corner pixels (`rgb(255, 255, 255)`) and blue fill pixels matching the drawing, and `closeDrawio()` removed the iframe. A pasted PNG `File` with a delayed `uploadImage` showed the uploading placeholder, resolved to the returned image path and `<img>` preview with an undescribed warning field below it, and emitted `![](uploaded/test.png)` via `onChange`.
 
 ## One-time diagram check
 

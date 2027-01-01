@@ -70,7 +70,7 @@ export function useFileDialog({ root, busy, entries, documents, openFile, refres
   };
   const create = async ({ kind }: FileAction, path: string) => {
     if (kind === 'create' && !basename(path).includes('.')) path += '.mdx';
-    await bridge.create(path, kind === 'folder', isPage(path) ? '# ' + basename(path).replace(/\.mdx?$/, '').replace(/[-_]/g, ' ') + '\n\n' : '');
+    await bridge.create(path, kind === 'folder', isPage(path) ? '# ' + basename(path).replace(/\.mdx?$/i, '').replace(/[-_]/g, ' ') + '\n\n' : '');
     await refresh();
     setAction(null);
     if (kind === 'create') await openFile(path);

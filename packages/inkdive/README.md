@@ -4,6 +4,7 @@ A visual editor for MDX that you can add to your own React or Astro site. People
 
 - Headings, lists, checklists, tables, code, images, quotes, and Callout, Cards, and Tabs components
 - Images that people choose, paste, or drop, uploaded to your own server
+- A description for every image and diagram, for people who cannot see it
 - draw.io diagrams, stored in the page
 - Your own components, described in a few lines
 - A dev server plugin that saves edits straight to your files
@@ -130,9 +131,9 @@ Other attributes are kept as they are.
 
 ## Images
 
-To insert an image, people give its address and a description, which are saved as `![description](address)`. Screen readers read the description to people who cannot see the image. It is optional.
+An image is saved as `![description](path)`. Screen readers read the description to people who cannot see the image.
 
-To let people add image files too, say how your site stores one:
+To insert an image, people give its address and a description. To let them add image files too, say how your site stores one:
 
 ```tsx
 <InkdiveEditor
@@ -156,7 +157,7 @@ To let people add image files too, say how your site stores one:
 - If the promise rejects, the placeholder goes away and the editor shows the message of the error.
 - If the place of an image is deleted before the image arrives, or the page is replaced by other text, the image is left out and the editor says so.
 
-The image is saved without a description, as `![](images/42.png)`.
+An uploaded image has no description yet. It is saved as `![](images/42.png)` until someone [describes it](#descriptions).
 
 `onUploadsChange` tells you how many images are still uploading. Wait for zero before you publish a page or take the editor away:
 
@@ -181,6 +182,29 @@ async function publish() {
 
 `onChange` receives the MDX with an image before that image stops counting. `onSave` follows after its usual pause, so publish the text from `onChange`. Keep that text in a ref, because a function that waits still has the state from before the wait.
 
+### Descriptions
+
+Every image has a field below it with its description. That goes for an image that was uploaded, inserted by its address, or already in the page, also inside a list, a quote, a table, or a component.
+
+- What people type goes to the page at once. `onChange` has it before the field loses the keyboard, so a page that is published right after a click has the description.
+- An image without a description says so in the field, next to a warning sign: “Describe this image for people who cannot see it.” The editor does not refuse such a page. That is up to your site.
+- Enter leaves the field and puts the caret on an empty line below the image. When text follows the image in the same paragraph, the caret goes in front of that text. Tab and Shift+Tab reach the field like any other field.
+- Undo and redo in the field are those of the page, and a burst of typing is one step.
+- A description is one line. A line break that is pasted becomes a space, and the spaces around the text go when the field loses the keyboard.
+- Characters that mean something in Markdown come back as they were typed. `a ] b` is saved as `![a \] b](path)`.
+- When an uploaded image arrives, the keyboard stays where it is.
+
+To find the images without a description before you publish, read the page with `inkdive/engine`:
+
+```ts
+import { parse } from 'inkdive/engine';
+
+const imagesIn = node => node.type === 'image' ? [node] : (node.content ?? []).flatMap(imagesIn);
+const undescribed = imagesIn(parse(page).doc).filter(image => !image.attrs.alt?.trim());
+```
+
+This does not find an image inside a block that the editor keeps as source, such as a component that it does not know.
+
 ## Diagrams
 
 Diagrams made with [draw.io](https://www.drawio.com) are code blocks with the language `drawio` that hold the drawing as text. The draw.io extension for VS Code uses the same format. To show and edit them:
@@ -199,6 +223,22 @@ If your site has a content security policy, allow the address in `frame-src`, an
 
 Without the `drawio` prop, nothing is loaded and diagrams stay in the page as they are. Your published pages need their own way to show these blocks.
 
+### Descriptions of diagrams
+
+A diagram has the same field below it as an image. Its description is saved as `alt` on the first line of the diagram, after the word `drawio`:
+
+````md
+```drawio alt="The tables and their keys" width=640
+<mxfile>…</mxfile>
+```
+````
+
+- A diagram can do without a description, so an empty field has a hint and no warning sign. In the editor, the picture of a diagram without a description has the words of the drawing as its text.
+- A description of one word is written without quotes, as `alt=Overview`. Whatever shows your pages must read both forms.
+- The description ends at the next straight quote, so it cannot hold one. A straight quote that people type or paste is written as a curly one: `"Save"` becomes `“Save”`. A line break becomes a space.
+- An emptied field removes `alt` from the line. Other settings on the line are kept.
+- Describing a diagram keeps its [picture](#pictures-of-diagrams). Only a change of the drawing removes `png=…`.
+
 ### Pictures of diagrams
 
 A site or an app that cannot run draw.io can show a picture of each diagram. `drawDiagram` draws one in the browser, with the same copy of draw.io:
@@ -209,7 +249,7 @@ import { drawDiagram } from 'inkdive';
 const png = await drawDiagram(xml, '/drawio/index.html'); // A Blob of type image/png
 ```
 
-The picture has light colors on a white background, and twice as many pixels as the drawing is wide and high, for sharp screens. Without an address, draw.io's own site draws it. The promise rejects when the diagram is empty, when draw.io cannot read it, and when draw.io does not answer.
+The picture has light colors on a white background, and twice as many pixels as the drawing is wide and high, for sharp screens. Without an address, draw.io's own site draws it. The promise rejects with a `DrawingError` when the diagram is empty, when draw.io cannot read it, and when draw.io does not start or answer. Its message is in English. For [another language](#another-language), use its `reason`.
 
 draw.io runs in a frame that is out of sight, and that closes a minute after its last picture. `closeDrawio()` closes it at once, or as soon as it has drawn the pictures that are waiting.
 
@@ -247,7 +287,9 @@ async function withPictures(latest: () => string) {
 
 - `diagrams(page)` lists the diagrams in the order of the page, also those inside lists, quotes, and components. Each one is `{ xml, meta, png }`: the drawing, the rest of its first line, and the path of its picture. `png` is missing when there is no picture.
 - `withDiagramPng(page, index, path)` returns the page with `png=path` on the first line of that diagram. Other settings on the line are kept, such as `width=640`, and every other block is written back byte for byte. Without a path, the setting is removed.
-- When people change a drawing in the editor, the editor removes `png=…` from it, because the picture no longer shows the drawing. So a diagram without `png` needs a picture. Undo brings back the drawing together with its picture. If you change a drawing in the MDX source yourself, remove `png=…` too.
+- When people change a drawing in the editor, the editor removes `png=…` from it, because the picture no longer shows the drawing. So a diagram without `png` needs a picture. Undo brings back the drawing together with its picture.
+- When someone changes a drawing by hand in the editor's source view, the editor removes `png=…` once they go back to the page, and `onChange` receives that text. While the source view is open, the text is as they typed it. So a page that is published from the source view can still name the old picture.
+- If you change a drawing in the MDX yourself, outside the editor, remove `png=…` too.
 
 The editor does not notice text that you change yourself. Pass the result of `withPictures` back as `value` right away, or the next edit is saved without the pictures. A new `value` replaces the page and starts a new undo history, so do this when no image is uploading.
 
@@ -275,7 +317,19 @@ Texts that you leave out are in English, so you can also change only a few:
 
 To add a language, translate `defaultLabels` into an object with the type `EditorLabels`. TypeScript then tells you if a text is missing.
 
-The names of components, and the text they start with, come from their descriptions. To translate that text in a built-in component, describe it again in `components` with your own `template`. Messages from the MDX parser and the dev server are in English.
+The names of components, and the text they start with, come from their descriptions. To translate that text in a built-in component, describe it again in `components` with your own `template`. Messages from the MDX parser and the dev server are in English. The editor shows the message of an error from your own `uploadImage` or `onSave` as it is, so write those in your language.
+
+`drawDiagram` runs outside the editor and does not know its language. The `DrawingError` that it rejects with has an English message, and a `reason` that names the text with the same meaning in any set of labels:
+
+```ts
+import { drawDiagram, DrawingError, labelsEs } from 'inkdive';
+
+try {
+  await drawDiagram(xml, '/drawio/index.html');
+} catch (error) {
+  show(error instanceof DrawingError ? labelsEs[error.reason] : String(error));
+}
+```
 
 ## Props
 

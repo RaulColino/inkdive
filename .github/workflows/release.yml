@@ -29,6 +29,8 @@ jobs:
       - run: npm run build
       - run: cargo test --lib --locked
         working-directory: src-tauri
+      - run: cargo clippy --lib --tests -- -D warnings
+        working-directory: src-tauri
 
       # Optional: with these repository secrets the app is signed and notarized, and macOS opens it without a warning.
       - name: Use the Apple Developer ID when configured

@@ -55,9 +55,6 @@
     "@tiptap/core": "^3.35.3",
     "@tiptap/extension-code": "^3.35.3",
     "@tiptap/extension-code-block": "^3.35.3",
-    "@tiptap/extension-collaboration": "^3.35.3",
-    "@tiptap/extension-drag-handle": "^3.35.3",
-    "@tiptap/extension-drag-handle-react": "^3.35.3",
     "@tiptap/extension-heading": "^3.35.3",
     "@tiptap/extension-image": "^3.35.3",
     "@tiptap/extension-link": "^3.35.3",
@@ -67,7 +64,6 @@
     "@tiptap/pm": "^3.35.3",
     "@tiptap/react": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.3",
-    "@tiptap/y-tiptap": "^3.3.3",
     "acorn": "^8.19.2",
     "lucide-react": "^1.96.0",
     "remark-frontmatter": "^5.0.0",
@@ -75,9 +71,7 @@
     "remark-mdx": "^3.1.1",
     "remark-parse": "^11.0.0",
     "remark-stringify": "^11.0.0",
-    "unified": "^11.0.5",
-    "y-protocols": "^1.0.7",
-    "yjs": "^13.6.33"
+    "unified": "^11.0.5"
   },
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0",

@@ -41,7 +41,7 @@ export function FileTree({ entries, active, depth = 0, onOpen, onMenu, onDrop }:
           {directory
             ? <>{open ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}<Folder size={15}/></>
             : <><span className="tree-indent"/><FileText size={15}/></>}
-          <span>{name.replace(/\.mdx?$/, '').replace(/[-_]/g, ' ')}</span>
+          <span>{name.replace(/\.mdx?$/i, '').replace(/[-_]/g, ' ')}</span>
         </button>
         <button className="row-menu icon-button" aria-label={'Options for ' + name}
           onClick={event => { const { right, bottom } = event.currentTarget.getBoundingClientRect(); onMenu(entry, right, bottom); }}><Ellipsis size={15}/></button>

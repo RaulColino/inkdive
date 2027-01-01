@@ -221,7 +221,7 @@
 .inkdive .ink-loading{min-height:var(--ink-min-height);padding:44px;color:var(--ink-muted);font-size:13px}
 
 /* Moving blocks */
-.inkdive .ink-block-drag-handle{z-index:28;user-select:none}
+.inkdive .ink-block-drag-handle{position:fixed;z-index:28;user-select:none}
 .inkdive .ink-block-grip{width:22px;height:24px;border-radius:4px;display:grid;place-items:center;cursor:grab;color:var(--ink-muted);padding:0;touch-action:none}
 .inkdive .ink-block-grip:hover{color:var(--ink-text)}
 .inkdive .ink-block-grip:active{cursor:grabbing}

@@ -6,18 +6,16 @@ import type { Editor, JSONContent } from '@tiptap/core';
 import { Extension } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { NodeSelection, Plugin } from '@tiptap/pm/state';
-import { DragHandle } from '@tiptap/extension-drag-handle-react';
-import { offset } from '@floating-ui/dom';
 import { moveBlockTransaction } from './blocks';
-import { blockRangeAtNode, isFixed, moveBlockRangeTransaction, selectedBlockRange } from './block-ranges';
+import { moveBlockRangeTransaction, selectedBlockRange } from './block-ranges';
 import type { BlockRange } from './block-ranges';
 import type { HandleVisibility } from './handles';
 import { Layer } from './layer';
 import type { Theme } from './layer';
 import { BlockGrip } from './BlockGrip';
+import { HoverBlockHandle } from './HoverBlockHandle';
 import { useFocusedBlock } from './use-focused-block';
 import { FocusedBlockHandle } from './FocusedBlockHandle';
-import { HandleFade } from './HandleFade';
 import { SelectionPopover, useSelecting } from './SelectionPopover';
 import { defaultLabels } from '../labels';
 import type { EditorLabels } from '../labels';
@@ -177,59 +175,118 @@ export interface DocumentEditorProps {
   /** Shown at the end of the bottom toolbar. */
   status?: ReactNode;
 }
-export function DocumentEditor({document,engine,onChange,onMode,active,handleVisibility,loadImage,uploadImage,onUploadsChange,drawio,theme='auto',labels=defaultLabels,embedded=false,status}: DocumentEditorProps) {
-  const mdxFile=/\.mdx?$/.test(document.path),{parse,serialize}=engine;
-  const actions=useMemo(()=>createActions(engine,!!drawio,labels),[engine,drawio,labels]);
-  const dragPosition=useMemo(()=>({placement:'left-start' as const,middleware:[offset(8)]}),[]);
-  const initial=useMemo(()=>{try{return mdxFile?parse(document.source):null;}catch{return null;}},[]);
-  const snapshot=useRef<Snapshot | undefined>(initial?.snapshot);
-  const loaded=useRef(!!initial),emitted=useRef(document.source),onChangeRef=useRef(onChange);onChangeRef.current=onChange;
+export function DocumentEditor({ document, engine, onChange, onMode, active, handleVisibility, loadImage, uploadImage, onUploadsChange, drawio, theme = 'auto', labels = defaultLabels, embedded = false, status }: DocumentEditorProps) {
+  const mdxFile = /\.mdx?$/i.test(document.path);
+  const { parse, serialize } = engine;
+  const actions = useMemo(() => createActions(engine, !!drawio, labels), [engine, drawio, labels]);
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  const initial = useMemo(() => {
+    try { return mdxFile ? parse(document.source) : null; } catch { return null; }
+  }, []);
+  const initialContent = useMemo(() => initial?.doc || { type: 'doc', content: [{ type: 'paragraph' }] }, [initial]);
+  const snapshot = useRef<Snapshot | undefined>(initial?.snapshot);
+  const loaded = useRef(!!initial);
+  const emitted = useRef(document.source);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
   // The text as it was last typed in source view, until this view has read it.
-  const typed=useRef<string|undefined>(undefined),editSource=(text:string)=>{typed.current=text;onChange(text);};
-  const labelsRef=useRef(labels);labelsRef.current=labels;
-  const [,refresh]=useReducer(v=>v+1,0);
-  const [error,setError]=useState(initial||!mdxFile?'':labels.sourceOnly);
-  const [menu,setMenu]=useState<string|null>(null),[slash,setSlash]=useState<Slash|null>(null),[url,setUrl]=useState(''),[alt,setAlt]=useState(''),altHint=useId();
-  const slashRef=useRef(slash);slashRef.current=slash;
-  const hoveredBlock=useRef(-1);
-  const [hoveredPosition,setHoveredPosition]=useState(-1);
-  const [blockMenu,setBlockMenu]=useState<{x:number;y:number;range:BlockRange}|null>(null);
-  const [linkMode,setLinkMode]=useState<'link'|'image'|null>(null);
-  const [notice,setNotice]=useState<UploadProblem|null>(null),fileInput=useRef<HTMLInputElement>(null);
-  const uploads=useRef<UploadHost>({ready:false,labels,notice:setNotice}).current,reported=useRef(0),onUploadsRef=useRef(onUploadsChange);onUploadsRef.current=onUploadsChange;
+  const typed = useRef<string | undefined>(undefined);
+  const editSource = (text: string) => { typed.current = text; onChange(text); };
+  const labelsRef = useRef(labels);
+  labelsRef.current = labels;
+  const [, refresh] = useReducer(v => v + 1, 0);
+  const [error, setError] = useState(initial || !mdxFile ? '' : labels.sourceOnly);
+  const [menu, setMenu] = useState<string | null>(null);
+  const [slash, setSlash] = useState<Slash | null>(null);
+  const [url, setUrl] = useState('');
+  const [alt, setAlt] = useState('');
+  const altHint = useId();
+  const slashRef = useRef(slash);
+  slashRef.current = slash;
+  const editorRef = useRef<Editor | null>(null);
+  const [blockMenu, setBlockMenu] = useState<{ x: number; y: number; range: BlockRange } | null>(null);
+  const [linkMode, setLinkMode] = useState<'link' | 'image' | null>(null);
+  const [notice, setNotice] = useState<UploadProblem | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const uploads = useRef<UploadHost>({ ready: false, labels, notice: setNotice }).current;
+  const reported = useRef(0);
+  const onUploadsRef = useRef(onUploadsChange);
+  onUploadsRef.current = onUploadsChange;
   // An image can only arrive while this view has the text of the page: not after an edit in source view, and not while the text cannot be read.
-  uploads.upload=uploadImage;uploads.labels=labels;uploads.ready=!error&&(document.mode==='visual'||document.source===emitted.current);
-  const editor=useEditor({
-    extensions:useMemo(()=>extensions(engine,uploads,labelsRef),[]), content:initial?.doc || {type:'doc',content:[{type:'paragraph'}]}, immediatelyRender:true,
-    editorProps:{
-      attributes:{class:'ink-prose',spellcheck:'false','aria-label':labels.documentEditor},
-      handleKeyDown(view,event) {
-        if((event.metaKey||event.ctrlKey)&&event.altKey&&(event.key==='ArrowUp'||event.key==='ArrowDown')){
-          const selection=view.state.selection;
-          let position=selection.$from.depth?selection.$from.before(1):selection.from;
-          for(let depth=selection.$from.depth;depth>0;depth--){if(['listItem','taskItem'].includes(selection.$from.node(depth).type.name)){position=selection.$from.before(depth);break;}}
-          const tr=moveBlockTransaction(view.state,position,event.key==='ArrowUp'?-1:1);
-          if(tr){view.dispatch(tr);event.preventDefault();return true;}
+  uploads.upload = uploadImage;
+  uploads.labels = labels;
+  uploads.ready = !error && (document.mode === 'visual' || document.source === emitted.current);
+  const editorExtensions = useMemo(() => extensions(engine, uploads, labelsRef), []);
+  const editorProps = useMemo(() => ({
+    attributes: { class: 'ink-prose', spellcheck: 'false', 'aria-label': labels.documentEditor },
+    handleKeyDown(view: Editor['view'], event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+        const selection = view.state.selection;
+        let position = selection.$from.depth ? selection.$from.before(1) : selection.from;
+        for (let depth = selection.$from.depth; depth > 0; depth--) {
+          if (['listItem', 'taskItem'].includes(selection.$from.node(depth).type.name)) {
+            position = selection.$from.before(depth);
+            break;
+          }
         }
-        const state=slashRef.current;if(!state)return false;
-        const matches=matching(actions,state.query);
-        if(event.key==='Escape'){setSlash(null);return true;}
-        if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();setSlash({...state,index:(state.index+(event.key==='ArrowDown'?1:-1)+Math.max(matches.length,1))%Math.max(matches.length,1)});return true;}
-        if(event.key==='Enter'&&matches.length){event.preventDefault();view.dispatch(view.state.tr.delete(state.from,state.to));setSlash(null);matches[state.index%matches.length].run(editor!);return true;}
-        return false;
-      },
+        const tr = moveBlockTransaction(view.state, position, event.key === 'ArrowUp' ? -1 : 1);
+        if (tr) {
+          view.dispatch(tr);
+          event.preventDefault();
+          return true;
+        }
+      }
+      const state = slashRef.current;
+      if (!state) return false;
+      const matches = matching(actionsRef.current, state.query);
+      if (event.key === 'Escape') {
+        setSlash(null);
+        return true;
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        setSlash({ ...state, index: (state.index + (event.key === 'ArrowDown' ? 1 : -1) + Math.max(matches.length, 1)) % Math.max(matches.length, 1) });
+        return true;
+      }
+      if (event.key === 'Enter' && matches.length && editorRef.current) {
+        event.preventDefault();
+        view.dispatch(view.state.tr.delete(state.from, state.to));
+        setSlash(null);
+        matches[state.index % matches.length].run(editorRef.current);
+        return true;
+      }
+      return false;
     },
-    onUpdate({editor:e}) {
-      try {const source=serialize(e.getJSON(),snapshot.current);emitted.current=source;onChangeRef.current(source);setError('');}catch(ex){setError(syntaxError(ex));}
-      const {$from,empty}=e.state.selection;
-      const text=$from.parent.textContent.slice(0,$from.parentOffset),query=text.slice(1);
+  }), [labels.documentEditor]);
+  const editor = useEditor({
+    extensions: editorExtensions,
+    content: initialContent,
+    immediatelyRender: true,
+    editorProps,
+    onUpdate({ editor: e }) {
+      try {
+        const source = serialize(e.getJSON(), snapshot.current);
+        emitted.current = source;
+        onChangeRef.current(source);
+        setError('');
+      } catch (ex) {
+        setError(syntaxError(ex));
+      }
+      const { $from, empty } = e.state.selection;
+      const text = $from.parent.textContent.slice(0, $from.parentOffset);
+      const query = text.slice(1);
       // Not every letter is \w. Others, such as "ó", keep the menu open while something matches.
-      if(empty&&$from.parent.type.name==='paragraph'&&text.startsWith('/')&&(/^[\w ]*$/.test(query)||matching(actions,query).length)){
-        const rect=e.view.coordsAtPos($from.pos);setSlash({from:$from.start(),to:$from.pos,query,x:Math.min(rect.left,window.innerWidth-240),y:Math.min(rect.bottom+8,window.innerHeight-340),index:0});
-      }else setSlash(null);
+      if (empty && $from.parent.type.name === 'paragraph' && text.startsWith('/') && (/^[\w ]*$/.test(query) || matching(actionsRef.current, query).length)) {
+        const rect = e.view.coordsAtPos($from.pos);
+        setSlash({ from: $from.start(), to: $from.pos, query, x: Math.min(rect.left, window.innerWidth - 240), y: Math.min(rect.bottom + 8, window.innerHeight - 340), index: 0 });
+      } else {
+        setSlash(null);
+      }
     },
-    onTransaction:()=>refresh(),
+    onTransaction: () => refresh(),
   });
+  editorRef.current = editor;
   useEffect(()=>{if(editor)editor.view.dispatch(editor.state.tr.setSelection(caretNear(editor.state.doc,0)));},[editor]);
   const selecting=useSelecting(editor);
   const focusedAnchor=useFocusedBlock(editor,active&&document.mode==='visual'&&!error&&handleVisibility.focused);
@@ -264,9 +321,10 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
     const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){setMenu(null);setLinkMode(null);setBlockMenu(null);setSlash(null);}};
     window.addEventListener('keydown',escape);return()=>window.removeEventListener('keydown',escape);
   },[active]);
-  if(!editor)return null;
-  const wordCount=document.source.replace(/---[\s\S]*?---/,'').trim().split(/\s+/).filter(Boolean).length;
-  const selection=editor.state.selection,selectedRange=selectedBlockRange(editor.state);
+  if (!editor) return null;
+  const wordCount = () => document.source.replace(/---[\s\S]*?---/, '').trim().split(/\s+/).filter(Boolean).length;
+  const selection = editor.state.selection;
+  const selectedRange = selectedBlockRange(editor.state);
   const canFormat=!selection.empty&&!(selection instanceof NodeSelection&&['drawio',...sourceBlocks].includes(selection.node.type.name));
   const showBlockOptions=(range:BlockRange,element:HTMLButtonElement)=>{
     const rect=element.getBoundingClientRect();
@@ -291,16 +349,6 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
       {error&&<div className="ink-source-error"><TriangleAlert size={14}/>{error}</div>}
     </div>
     {visual&&<>
-      {handleVisibility.hover&&<DragHandle editor={editor} className="ink-block-drag-handle"
-        computePositionConfig={dragPosition}
-        nested={{rules:[{id:'preserve-component-regions',evaluate:({node})=>isFixed(node)?1000:0}]}}
-        onNodeChange={({node,pos})=>{const target=node&&pos>=0?pos:-1;if(target>=0)hoveredBlock.current=target;setHoveredPosition(previous=>previous===target?previous:target);}}
-        onElementDragStart={()=>setBlockMenu(null)}>
-        <HandleFade at={focusedAnchor?.range.from===hoveredPosition?-1:hoveredPosition}><div onPointerLeave={e=>{
-          // Leaving through the handle does not cross the page, which is what normally hides it.
-          if(!blockMenu&&!e.buttons&&!(e.relatedTarget instanceof Node&&editor.view.dom.contains(e.relatedTarget)))editor.view.dispatch(editor.state.tr.setMeta('hideDragHandle',true));
-        }}><BlockGrip editor={editor} range={blockRangeAtNode(editor.state.doc,hoveredBlock.current)||{from:-1,to:-1}} label={labels.moveBlock} onOptions={showBlockOptions} onMoveStart={()=>setBlockMenu(null)}/></div></HandleFade>
-      </DragHandle>}
       <div className="ink-bottom">
       <div className="ink-insert-dock" role="toolbar" aria-label={labels.insertTools}>
         {button(labels.insertTable,<Table2 size={17}/>,()=>run(actions.find(a=>a.id==='table')!))}
@@ -312,7 +360,7 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
         <div className="ink-toolbar-menu-anchor"><button type="button" className={'ink-dock-menu-button'+(menu==='insert'?' ink-active':'')} aria-label={labels.insertBlock} title={labels.insertBlock} onMouseDown={e=>e.preventDefault()} onClick={()=>setMenu(menu==='insert'?null:'insert')}><Plus size={19}/><ChevronDown size={10}/></button>
           {menu==='insert'&&<div className="ink-editor-popover ink-bottom-menu ink-insert-menu" role="menu">{actionList(['body','heading1','heading2','heading3'])}<hr/>{actionList(['quote','codeBlock','diagram','divider'])}<hr/>{actionList(componentNames)}</div>}</div>
         <div className="ink-toolbar-menu-anchor">{button(labels.moreTools,<Ellipsis size={18}/>,()=>setMenu(menu==='more'?null:'more'))}
-          {menu==='more'&&<div className="ink-editor-popover ink-bottom-menu ink-more-menu"><div className="ink-word-count">{labels.wordCount(wordCount,document.source.length)}</div><button type="button" onClick={()=>editor.chain().focus().undo().run()}><Undo2 size={15}/>{labels.undo}</button><button type="button" onClick={()=>editor.chain().focus().redo().run()}><Redo2 size={15}/>{labels.redo}</button><hr/><button type="button" onClick={()=>onMode('source')}><FileCode2 size={15}/>{labels.mdxSource}</button></div>}</div>
+          {menu==='more'&&<div className="ink-editor-popover ink-bottom-menu ink-more-menu"><div className="ink-word-count">{labels.wordCount(wordCount(),document.source.length)}</div><button type="button" onClick={()=>editor.chain().focus().undo().run()}><Undo2 size={15}/>{labels.undo}</button><button type="button" onClick={()=>editor.chain().focus().redo().run()}><Redo2 size={15}/>{labels.redo}</button><hr/><button type="button" onClick={()=>onMode('source')}><FileCode2 size={15}/>{labels.mdxSource}</button></div>}</div>
         <i/><span className="ink-dock-hint">{labels.insertHint} <kbd>/</kbd></span>{status&&<><i/>{status}</>}
       </div>
       </div>
@@ -332,6 +380,7 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
       </div>}
     {linkMode&&<div className={'ink-editor-popover ink-url-popover'+(linkMode==='image'?' ink-image-popover':'')}><label>{linkMode==='image'?labels.imageAddress:labels.linkDestination}<input autoFocus aria-label={linkMode==='image'?labels.imageUrl:labels.linkUrl} placeholder={linkMode==='image'?labels.imageExample:labels.linkExample} value={url} onChange={e=>setUrl(e.target.value)} onKeyDown={linkKeys}/></label>{linkMode==='image'&&<label>{labels.imageDescription}<input aria-label={labels.imageDescription} aria-describedby={altHint} value={alt} onChange={e=>setAlt(e.target.value)} onKeyDown={linkKeys}/><span id={altHint}>{labels.imageDescriptionHint}</span></label>}<button type="button" className="ink-primary-button" onClick={setLink}>{labels.apply}</button><button type="button" className="ink-icon-button" aria-label={labels.cancel} onClick={()=>setLinkMode(null)}><X size={14}/></button></div>}
       </SelectionPopover>}
+      <HoverBlockHandle editor={editor} enabled={handleVisibility.hover} pinned={!!blockMenu} hiddenAt={focusedAnchor?.range.from} onOptions={showBlockOptions} onMoveStart={()=>setBlockMenu(null)}/>
       <FocusedBlockHandle editor={editor} anchor={focusedAnchor} onOptions={showBlockOptions} onMoveStart={()=>setBlockMenu(null)}/>
       {blockMenu&&<div className="ink-editor-popover ink-block-actions" role="menu" style={{left:blockMenu.x,top:blockMenu.y}}>
         {([-1,1] as const).map(direction=><button type="button" role="menuitem" key={direction} onMouseDown={e=>e.preventDefault()} onClick={()=>{const tr=moveBlockRangeTransaction(editor.state,blockMenu.range,direction);if(tr){editor.view.dispatch(tr);editor.view.focus();}setBlockMenu(null);}}>{direction<0?<ArrowUp size={15}/>:<ArrowDown size={15}/>}{direction<0?labels.moveUp:labels.moveDown}</button>)}

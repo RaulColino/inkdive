@@ -3,7 +3,7 @@ import { findAttribute, listExpression, staticList, staticText, withAttribute } 
 import type { Attribute } from './attributes';
 import { hasLine } from './components';
 import { sourceBlocks } from './extensions';
-import { keyOf, parseWith } from './parse';
+import { keyOf, parseDoc, parseWith } from './parse';
 import type { Language, Snapshot } from './parse';
 import { writer } from './style';
 import type { Tree } from './style';
@@ -169,7 +169,7 @@ function blockTree(node: JSONContent, writing: Writing, reuse = true): Tree {
 
 /** Drop the escapes that a cautious writer adds but this text does not need, such as snake\_case. */
 function withoutNeedlessEscapes(text: string, language: Language, definitions: boolean): string {
-  const meaning = (source: string) => { try { return JSON.stringify(parseWith(language, source).doc); } catch { return null; } };
+  const meaning = (source: string) => { try { return JSON.stringify(parseDoc(language, source)); } catch { return null; } };
   const pattern = definitions ? /\\([!-/:-@\]-`{-~])/g : /\\([!-/:-@[-`{-~])/g;
   const escapes = [...text.matchAll(pattern)].map(match => match.index);
   if (!escapes.length || escapes.length > 200) return text;
@@ -234,7 +234,11 @@ export function serializeWith(language: Language, doc: JSONContent, snapshot?: S
         else if (last === style.bullet) style.bullet = last === '-' ? '*' : '-';
       }
       const cache = JSON.stringify(style) + keys[index], known = base.written.get(cache);
-      text = known ?? withoutNeedlessEscapes(writer(style)({ type: 'root', children: [blockTree(node, { ...language, snapshot: base })] }), language, base.definitions);
+      const rawOnly = node.type === 'codeBlock' || node.type === 'drawio' || sourceBlocks.includes(node.type!);
+      text = known ?? (() => {
+        const written = writer(style)({ type: 'root', children: [blockTree(node, { ...language, snapshot: base })] });
+        return rawOnly ? written : withoutNeedlessEscapes(written, language, base.definitions);
+      })();
       if (known === undefined) { if (base.written.size > 300) base.written.clear(); base.written.set(cache, text); }
       if (node.type === 'paragraph' && blocks[slot]?.type === 'paragraph') text = rewrap(text, blocks[slot].source);
     }

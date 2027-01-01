@@ -51,6 +51,14 @@ it('changes language without starting the page again', async () => {
   expect(editor.getText()).toContain('XOne.');
   expect(editor.view.dom.getAttribute('aria-label')).toBe('Editor del documento');
   expect(named('Insertar imagen')).toBeTruthy();
+  await act(async () => {
+    editor.chain().focus().setTextSelection(editor.state.doc.content.size - 1).splitBlock().insertContent('/código').run();
+  });
+  await wait();
+  expect(entries('.ink-slash-menu')).toEqual(['Bloque de código']);
+  await press('Enter');
+  await wait();
+  expect(editor.getJSON().content!.map(node => node.type)).toContain('codeBlock');
 });
 
 it('has the same blocks in the Spanish menus, and they write the same MDX', async () => {

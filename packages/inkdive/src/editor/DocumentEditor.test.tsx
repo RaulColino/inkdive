@@ -110,6 +110,12 @@ it('shows the language of a code block even when it is not in the list', async (
   const host = await open('```ts\nlet a;\n```\n');
   expect(host.querySelector('select')!.value).toBe('ts');
 });
+it('round-trips backslashes and regexes in code blocks unchanged', async () => {
+  const code = '```js\nconst re = /\\s+\\*foo\\_bar/g;\n```\n\nFirst.\n';
+  const host = await open(code);
+  await typeAt(editorOf(host), editorOf(host).state.doc.content.size - 1, '!');
+  expect(tab.source).toContain('const re = /\\s+\\*foo\\_bar/g;');
+});
 it('shows the toolbar beside the selection, after the mouse is released', async () => {
   const host = await open(page), bar = () => document.querySelector('.ink-selection-popover .ink-format-bar');
   const dom = editorOf(host).view.dom, pointer = (type: string, target: EventTarget) => act(async () => { target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0 })); });

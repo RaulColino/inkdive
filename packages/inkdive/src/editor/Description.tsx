@@ -77,7 +77,7 @@ export interface DescriptionProps {
 export function Description({ editor, getPos, value, onChange, name, hint, needed = false, clean = oneLine, as: Caption = 'div' }: DescriptionProps) {
   // The page hands a change back a moment after it was typed. Until then the field keeps its own text, so the caret stays
   // where it is. `written` is the last text that went to the page.
-  const [text, setText] = useState(value), written = useRef(value), composing = useRef(false), hintId = useId();
+  const [text, setText] = useState(value), written = useRef(value), composing = useRef(false), typedIn = useRef(false), hintId = useId();
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   // Undo, redo, and a page that is loaded again change the description from outside.
   useEffect(() => { if (value !== written.current) { written.current = value; setText(value); } }, [value]);
@@ -90,6 +90,7 @@ export function Description({ editor, getPos, value, onChange, name, hint, neede
     const next = clean(typed);
     // A word that is being composed stays as the keyboard wrote it. Changing it would end the word.
     setText(composing.current ? typed : next);
+    typedIn.current ||= !!field;
     if (field && next !== typed && !composing.current) {
       // The caret goes to the end of a text that is changed under it, as when a line break becomes a space. This puts it back.
       const caret = clean(typed.slice(0, field.selectionStart)).length;
@@ -111,8 +112,13 @@ export function Description({ editor, getPos, value, onChange, name, hint, neede
       if (!event.currentTarget.isConnected) editor.view.focus();
     }
   };
-  // Not when the whole window loses the keyboard: someone who looks at another window comes back to go on typing, after the space.
-  const tidy = () => { if (document.hasFocus()) write(text.trim()); };
+  // The spaces around what was typed go when the field loses the keyboard. Not when the whole window loses it: someone who
+  // looks at another window comes back to go on typing, after the space. And a field that was only visited stays as it is.
+  const tidy = () => {
+    if (!typedIn.current || !document.hasFocus()) return;
+    typedIn.current = false;
+    write(text.trim());
+  };
   const empty = !text.trim();
   return <div className={'ink-description' + (empty ? ' ink-empty' : '') + (empty && needed ? ' ink-undescribed' : '')} onPointerDown={holdStill} onDoubleClick={event => event.stopPropagation()}>
     {empty && needed && <TriangleAlert size={14} aria-hidden="true"/>}
@@ -121,7 +127,7 @@ export function Description({ editor, getPos, value, onChange, name, hint, neede
       <textarea rows={1} value={text} aria-label={name} aria-describedby={empty ? hintId : undefined}
         onChange={event => write(event.target.value, event.target)}
         onCompositionStart={() => { composing.current = true; }}
-        onCompositionEnd={event => { composing.current = false; write(event.currentTarget.value); }}
+        onCompositionEnd={event => { composing.current = false; write(event.currentTarget.value, event.currentTarget); }}
         onKeyDown={keys}
         onBlur={tidy}/>
       {empty && <span id={hintId} className="ink-description-hint">{hint}</span>}

@@ -248,6 +248,11 @@ it('takes the spaces around a description away when the field loses the keyboard
   field.focus();
   await act(async () => { field.blur(); });
   expect([field.value, source()]).toEqual(['A red button', '![A red button](a.png)\n']);
+  // A description that is only visited stays as the page has it, whatever it looks like.
+  await open({ defaultValue: '![ Two\nlines ](a.png)\n' });
+  fields()[0].focus();
+  await act(async () => { fields()[0].blur(); });
+  expect([fields()[0].value, texts]).toEqual([' Two\nlines ', []]);
 });
 it('writes an image as it was when its description is taken away again', async () => {
   const original = '#  Odd  #\n\n![](a.png   "Title")\n\n<Unknown   x />\n', editor = await open({ defaultValue: original }), [field] = fields();

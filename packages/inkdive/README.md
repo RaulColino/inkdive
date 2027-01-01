@@ -3,6 +3,7 @@
 A visual editor for MDX that you can add to your own React or Astro site. People edit a page, not markup, and everything they don’t touch is written back byte for byte.
 
 - Headings, lists, checklists, tables, code, images, quotes, and Callout, Cards, and Tabs components
+- Images that people choose, paste, or drop, uploaded to your own server
 - draw.io diagrams, stored in the page
 - Your own components, described in a few lines
 - A dev server plugin that saves edits straight to your files
@@ -127,6 +128,56 @@ const components: ComponentSpec[] = [
 
 Other attributes are kept as they are.
 
+## Images
+
+People insert an image by its address, which is saved as `![](address)`. To let them add image files too, say how your site stores one:
+
+```tsx
+<InkdiveEditor
+  defaultValue={source}
+  uploadImage={async file => {
+    const response = await fetch('/api/images', { method: 'POST', body: file });
+    if (!response.ok) throw new Error('The server did not accept the image.');
+    return (await response.json()).path; // Such as images/42.png
+  }}
+  resolveImage={path => '/api/' + path}
+/>
+```
+
+`uploadImage` receives a file and returns the path to write in the MDX. `resolveImage` turns that path into an address the browser can load. With `uploadImage`:
+
+- The image button in the toolbar asks for files instead of an address.
+- Images that are pasted or dropped are uploaded too. A paste is an image when the clipboard holds image files and no formatted text, so cells copied from a spreadsheet stay text.
+- Each image gets a line of its own: the empty line with the caret, or else the line below the block with the caret. A dropped image goes above or below the block under the pointer.
+- A placeholder keeps the place of an image while it uploads, and people can go on typing below it. The placeholder is not part of the MDX, so `onChange` and `onSave` never receive it.
+- Several images can upload at once. They keep their order.
+- If the promise rejects, the placeholder goes away and the editor shows the message of the error.
+- If the place of an image is deleted before the image arrives, or the page is replaced by other text, the image is left out and the editor says so.
+
+The image is saved without a description, as `![](images/42.png)`.
+
+`onUploadsChange` tells you how many images are still uploading. Wait for zero before you publish a page or take the editor away:
+
+```tsx
+const uploads = useRef({ pending: 0, done: () => {} });
+
+<InkdiveEditor
+  uploadImage={uploadImage}
+  onChange={setSource}
+  onUploadsChange={pending => {
+    uploads.current.pending = pending;
+    if (!pending) uploads.current.done();
+  }}
+/>
+
+async function publish() {
+  if (uploads.current.pending) await new Promise<void>(done => { uploads.current.done = done; });
+  // The last onChange now has every image.
+}
+```
+
+`onChange` receives the MDX with an image before that image stops counting. `onSave` follows after its usual pause, so publish the text from `onChange`.
+
 ## Diagrams
 
 Diagrams made with [draw.io](https://www.drawio.com) are code blocks with the language `drawio` that hold the drawing as text. The draw.io extension for VS Code uses the same format. To show and edit them:
@@ -209,6 +260,8 @@ The editor does not notice text that you change yourself. Pass the result of `wi
 | `saveDelay` | Milliseconds without typing before saving. Default: 700 |
 | `components` | Your own components. Read once |
 | `resolveImage` | Turns an image path from the MDX into an address the browser can load |
+| `uploadImage` | Stores an image file and returns the path to write in the MDX. With it, people can choose, paste, and drop images |
+| `onUploadsChange` | Called with the number of images that are still uploading, whenever it changes |
 | `drawio` | Shows and edits diagrams. `true`, or the address of your own copy of draw.io |
 | `theme` | `auto`, `light`, or `dark`. `auto` follows the system, not your site’s own switch |
 | `handles` | `{ hover, options, focused }`: where the handle for moving blocks appears |

@@ -30,6 +30,13 @@ export interface InkdiveEditorProps {
   /** Turns the image paths in your MDX into addresses the browser can load. */
   resolveImage?: (src: string) => string | Promise<string>;
   /**
+   * Stores an image and resolves to the path to write in the MDX. With it, the toolbar asks for files instead of an address, and images that
+   * are pasted or dropped are uploaded too. A placeholder keeps the place of each image until its path arrives. Reject to show an error.
+   */
+  uploadImage?: (file: File) => Promise<string>;
+  /** Called with the number of images that are still uploading, whenever it changes. `onChange` has the new MDX before an image is counted as done. */
+  onUploadsChange?: (pending: number) => void;
+  /**
    * Shows ```drawio code blocks as diagrams and lets people edit them. `true` uses draw.io's own site, embed.diagrams.net.
    * To use a copy that you host, give its address.
    */
@@ -43,7 +50,7 @@ export interface InkdiveEditorProps {
 }
 const labels: Record<SaveStatus, string> = { loading: 'Loading', saved: 'Saved', modified: 'Unsaved', saving: 'Saving', conflict: 'Conflict', missing: 'Deleted', error: 'Not saved' };
 
-function LoadedEditor({ defaultValue = '', value, onChange, onSave, sync, saveDelay, components, resolveImage, drawio, theme = 'auto', handles }: InkdiveEditorProps) {
+function LoadedEditor({ defaultValue = '', value, onChange, onSave, sync, saveDelay, components, resolveImage, uploadImage, onUploadsChange, drawio, theme = 'auto', handles }: InkdiveEditorProps) {
   const latest = useRef({ onChange, onSave });
   latest.current = { onChange, onSave };
   const [engine] = useState(() => components?.length ? createEngine(components) : defaultEngine);
@@ -97,7 +104,7 @@ function LoadedEditor({ defaultValue = '', value, onChange, onSave, sync, saveDe
       {status === 'error' && <button type="button" onClick={() => void session.save()}>Try again</button>}
     </div></div>}
     <DocumentEditor key={path} document={{ path: path ?? 'page.mdx', source, mode }} engine={engine} active embedded theme={theme}
-      handleVisibility={resolveHandleVisibility(handles)} loadImage={loadImage} drawio={drawio === true ? DRAWIO_SITE : drawio || undefined} onChange={change} onMode={setMode}
+      handleVisibility={resolveHandleVisibility(handles)} loadImage={loadImage} uploadImage={uploadImage} onUploadsChange={onUploadsChange} drawio={drawio === true ? DRAWIO_SITE : drawio || undefined} onChange={change} onMode={setMode}
       status={saves && <span className={'ink-status' + (problem ? ' ink-problem' : '')} role="status">{labels[status]}</span>}/>
   </div>;
 }

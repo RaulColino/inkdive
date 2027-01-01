@@ -32,6 +32,8 @@ import { Blocks, Bold, Italic, Strikethrough, Code2, Link2, ChevronDown, Heading
 import { caretNear, replaceDocument } from './replace-document';
 import { ViewContext } from './view-context';
 import type { LoadImage } from './view-context';
+import { sendAtCaret, Uploads, uploadsIn } from './uploads';
+import type { UploadHost, UploadImage } from './uploads';
 import { DiagramBlock, insertDiagram } from '../drawio/DiagramBlock';
 
 export interface EditorDocument { path: string; source: string; mode: 'visual' | 'source' }
@@ -100,7 +102,7 @@ function ComponentBlock(props:NodeViewProps) {
   </NodeViewWrapper>;
 }
 
-function extensions(engine:Engine) {
+function extensions(engine:Engine,uploads:UploadHost) {
   const nodes=engine.extensions().map(extension=>{
     if(extension.name==='codeBlock') return extension.extend({addNodeView:()=>ReactNodeViewRenderer(CodeBlock)});
     if(extension.name==='image') return extension.extend({addNodeView:()=>ReactNodeViewRenderer(ImageBlock)});
@@ -109,7 +111,7 @@ function extensions(engine:Engine) {
     if(sourceBlocks.includes(extension.name)) return extension.extend({addNodeView:()=>ReactNodeViewRenderer(SourceBlock)});
     return extension;
   });
-  return [...nodes,Extension.create({name:'inkdivePreamble',addProseMirrorPlugins:()=>[new Plugin({filterTransaction(tr,state){
+  return [...nodes,Uploads(uploads),Extension.create({name:'inkdivePreamble',addProseMirrorPlugins:()=>[new Plugin({filterTransaction(tr,state){
     if(!tr.docChanged||tr.getMeta('preventUpdate'))return true;
     if(state.doc.firstChild?.type.name==='frontmatter'&&tr.doc.firstChild?.type.name!=='frontmatter')return false;
     let valid=true;tr.doc.forEach((node,offset)=>{if(node.type.name==='frontmatter'&&offset!==0)valid=false;});return valid;
@@ -144,6 +146,10 @@ export interface DocumentEditorProps {
   active: boolean;
   handleVisibility: HandleVisibility;
   loadImage?: LoadImage;
+  /** Stores an image that is chosen, pasted, or dropped. Without it, the toolbar asks for an address, and pasting and dropping are left to the browser. */
+  uploadImage?: UploadImage;
+  /** Called with the number of images that are on their way into the page, after each change of it. */
+  onUploadsChange?: (pending: number) => void;
   /** Address of the draw.io editor. Without it, diagrams are kept but cannot be shown. */
   drawio?: string;
   theme?: Theme;
@@ -152,7 +158,7 @@ export interface DocumentEditorProps {
   /** Shown at the end of the bottom toolbar. */
   status?: ReactNode;
 }
-export function DocumentEditor({document,engine,onChange,onMode,active,handleVisibility,loadImage,drawio,theme='auto',embedded=false,status}: DocumentEditorProps) {
+export function DocumentEditor({document,engine,onChange,onMode,active,handleVisibility,loadImage,uploadImage,onUploadsChange,drawio,theme='auto',embedded=false,status}: DocumentEditorProps) {
   const mdxFile=/\.mdx?$/.test(document.path),{parse,serialize}=engine;
   const actions=useMemo(()=>createActions(engine,!!drawio),[engine,drawio]);
   const dragPosition=useMemo(()=>({placement:'left-start' as const,middleware:[offset(8)]}),[]);
@@ -167,8 +173,12 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
   const [hoveredPosition,setHoveredPosition]=useState(-1);
   const [blockMenu,setBlockMenu]=useState<{x:number;y:number;range:BlockRange}|null>(null);
   const [linkMode,setLinkMode]=useState<'link'|'image'|null>(null);
+  const [notice,setNotice]=useState(''),fileInput=useRef<HTMLInputElement>(null);
+  const uploads=useRef<UploadHost>({ready:false,notice:setNotice}).current,reported=useRef(0),onUploadsRef=useRef(onUploadsChange);onUploadsRef.current=onUploadsChange;
+  // An image can only arrive while this view has the text of the page: not after an edit in source view, and not while the text cannot be read.
+  uploads.upload=uploadImage;uploads.ready=!error&&(document.mode==='visual'||document.source===emitted.current);
   const editor=useEditor({
-    extensions:useMemo(()=>extensions(engine),[]), content:initial?.doc || {type:'doc',content:[{type:'paragraph'}]}, immediatelyRender:true,
+    extensions:useMemo(()=>extensions(engine,uploads),[]), content:initial?.doc || {type:'doc',content:[{type:'paragraph'}]}, immediatelyRender:true,
     editorProps:{
       attributes:{class:'ink-prose',spellcheck:'false','aria-label':'Document editor'},
       handleKeyDown(view,event) {
@@ -209,6 +219,10 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
     catch(ex){setError(syntaxError(ex));}
   },[document.source,document.mode,editor]);
   useEffect(()=>{if(!active)setMenu(null);},[active]);
+  // After the page has reported its text, so that the text with an image is there before the count says that it arrived.
+  const sending=editor?uploadsIn(editor.state):0;
+  useEffect(()=>{if(sending!==reported.current)onUploadsRef.current?.(reported.current=sending);},[sending]);
+  useEffect(()=>{uploads.closed=false;return()=>{uploads.closed=true;if(reported.current)onUploadsRef.current?.(reported.current=0);};},[]);
   useEffect(()=>{setBlockMenu(null);},[handleVisibility.hover,handleVisibility.options,handleVisibility.focused,document.mode,active]);
   useEffect(()=>{
     const close=(e:MouseEvent)=>{if(!(e.target as HTMLElement).closest('.ink-editor-popover,.ink-insert-dock,.ink-format-bar,.ink-block-drag-handle')){setMenu(null);setLinkMode(null);setBlockMenu(null);}};
@@ -234,6 +248,7 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
   const setLink=()=>{if(linkMode==='image')editor.chain().focus().setImage({src:url,alt:''}).run();else if(url)editor.chain().focus().extendMarkRange('link').setLink({href:url}).run();else editor.chain().focus().unsetLink().run();setLinkMode(null);setUrl('');};
   const visual=active&&document.mode==='visual'&&!error;
   return <ViewContext.Provider value={{source:()=>onMode('source'),loadImage,drawio,theme}}><div className={'inkdive'+(embedded?' ink-embedded':'')} data-theme={theme}>
+    {notice&&<div className="ink-notice ink-upload-notice" role="alert"><span>{notice}</span><button type="button" onClick={()=>setNotice('')}>Dismiss</button></div>}
     <div className="ink-document-content" hidden={document.mode!=='visual'}>
       {error?<div className="ink-parse-error"><TriangleAlert size={18}/><div><strong>This page needs a source edit</strong><p>{error}</p><button type="button" onClick={()=>onMode('source')}>Open MDX source</button></div></div>:<EditorContent editor={editor}/>}
     </div>
@@ -256,7 +271,8 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
       <div className="ink-bottom">
       <div className="ink-insert-dock" role="toolbar" aria-label="Insert tools">
         {button('Insert table',<Table2 size={17}/>,()=>run(actions.find(a=>a.label==='Table')!))}
-        {button('Insert image',<ImagePlus size={17}/>,()=>{setUrl('');setLinkMode('image');})}
+        {button('Insert image',<ImagePlus size={17}/>,()=>{if(uploadImage)fileInput.current?.click();else{setUrl('');setLinkMode('image');}})}
+        {uploadImage&&<input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={e=>{sendAtCaret(editor.view,[...e.target.files||[]],uploads);e.target.value='';editor.view.focus();}}/>}
         <div className="ink-toolbar-menu-anchor"><button type="button" className={'ink-dock-menu-button'+(menu==='list'?' ink-active':'')} aria-label="List" title="Lists" onMouseDown={e=>e.preventDefault()} onClick={()=>setMenu(menu==='list'?null:'list')}><List size={18}/><ChevronDown size={10}/></button>
           {menu==='list'&&<div className="ink-editor-popover ink-bottom-menu" role="menu">{actionList(['Bulleted list','Numbered list','Checklist'])}</div>}</div>
         <i/>

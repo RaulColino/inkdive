@@ -203,6 +203,8 @@
 .inkdive .ink-notice{padding:10px 18px;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;background:var(--ink-notice-bg);border-bottom:1px solid var(--ink-notice-line);color:var(--ink-notice);font-size:12px}
 .inkdive .ink-notice>span{flex:1 1 200px}
 .inkdive .ink-notice button{padding:5px 9px;border:1px solid var(--ink-notice-line);border-radius:5px;font-size:11px;white-space:nowrap}
+/* An upload can fail while its place is out of view, so this one stays in view. */
+.inkdive .ink-upload-notice{position:sticky;top:0;z-index:31}
 .inkdive .ink-loading{min-height:var(--ink-min-height);padding:44px;color:var(--ink-muted);font-size:13px}
 
 /* Moving blocks */

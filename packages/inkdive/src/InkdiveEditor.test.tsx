@@ -2,8 +2,9 @@
 import { act, useState } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
+import { ErrorBoundary } from './ErrorBoundary';
 import { parse, withDiagramPng } from './engine';
-import { InkdiveEditor } from './index';
+import { defaultLabels, InkdiveEditor } from './index';
 import type { InkdiveEditorProps } from './index';
 import { button, click, editorOf, render, typeAt, wait } from './test/dom';
 
@@ -137,4 +138,46 @@ it('explains when file sync is not there', async () => {
   vi.stubGlobal('fetch', async () => new Response('<html>', { headers: { 'content-type': 'text/html' } }));
   await open({ sync: { path: 'index.mdx' } });
   expect(host.textContent).toContain('only works with the dev server');
+});
+it('catches render errors in ErrorBoundary and recovers on reload', async () => {
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  let fail = true;
+  function Boom() {
+    if (fail) throw new Error('boom');
+    return <div className="recovered">ok</div>;
+  }
+  await unmount();
+  ({ host, unmount } = await render(
+    <ErrorBoundary theme="auto" labels={defaultLabels}>
+      <Boom/>
+    </ErrorBoundary>,
+  ));
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('Something went wrong in the editor.');
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('boom');
+  expect(host.querySelector('button')?.type).toBe('button');
+  fail = false;
+  await click(button(host, 'Reload editor'));
+  expect(host.querySelector('.recovered')?.textContent).toBe('ok');
+  consoleError.mockRestore();
+});
+it('warns before leaving while an image upload is pending even with nothing unsaved', async () => {
+  let finishUpload!: (path: string) => void;
+  await open({
+    defaultValue: 'Hi.\n',
+    uploadImage: () => new Promise<string>(resolve => { finishUpload = resolve; }),
+  });
+  const clipboardData = { files: [new File(['1'], 'a.png', { type: 'image/png' })], getData: () => '' };
+  await act(async () => {
+    editorOf(host).view.dom.dispatchEvent(Object.assign(new Event('paste', { bubbles: true, cancelable: true }), { clipboardData }));
+  });
+  await wait();
+  const pendingEvent = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(pendingEvent);
+  expect(pendingEvent.defaultPrevented).toBe(true);
+
+  await act(async () => { finishUpload('./a.png'); });
+  await wait();
+  const doneEvent = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(doneEvent);
+  expect(doneEvent.defaultPrevented).toBe(false);
 });

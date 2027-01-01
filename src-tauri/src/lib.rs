@@ -6,6 +6,11 @@ use tauri::{http, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 type Result<T> = std::result::Result<T, String>;
+const MAX_TEXT_FILE_BYTES: u64 = 5_000_000;
+const MAX_IMAGE_FILE_BYTES: u64 = 10_000_000;
+const MAX_TREE_DEPTH: usize = 32;
+const MAX_TREE_ENTRIES: usize = 10_000;
+const MAX_WORKSPACE_TEXT_BYTES: usize = 100_000_000;
 static LAST_STAMP: Mutex<u128> = Mutex::new(0);
 #[derive(Default)]
 struct Store { root: Option<PathBuf>, watcher: Option<notify::RecommendedWatcher> }
@@ -90,19 +95,30 @@ fn same_entry(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) { (Ok(a), Ok(b)) => a == b, _ => false }
 }
 
-fn list(root: &Path, folder: &Path) -> Result<Vec<Entry>> {
+fn list_bounded(root: &Path, folder: &Path, depth: usize, count: &mut usize, max_depth: usize, max_entries: usize) -> Result<Vec<Entry>> {
+    if depth > max_depth {
+        return Err(format!("This folder is nested more than {max_depth} levels deep. Open a smaller documentation subfolder."));
+    }
     let mut entries = Vec::new();
     for child in fs::read_dir(folder).map_err(err)? {
         let child = child.map_err(err)?;
         let name = child.file_name().to_string_lossy().to_string();
         let kind = child.file_type().map_err(err)?;
         if internal(&name) || kind.is_symlink() { continue; }
+        *count += 1;
+        if *count > max_entries {
+            return Err(format!("This folder has more than {max_entries} items. Open a smaller documentation subfolder."));
+        }
         let path = child.path();
         entries.push(Entry { path: rel(root, &path), name, directory: kind.is_dir(),
-            children: if kind.is_dir() { list(root, &path)? } else { vec![] } });
+            children: if kind.is_dir() { list_bounded(root, &path, depth + 1, count, max_depth, max_entries)? } else { vec![] } });
     }
     entries.sort_by(|a,b| b.directory.cmp(&a.directory).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     Ok(entries)
+}
+
+fn list(root: &Path, folder: &Path) -> Result<Vec<Entry>> {
+    list_bounded(root, folder, 0, &mut 0, MAX_TREE_DEPTH, MAX_TREE_ENTRIES)
 }
 
 fn atomic_write(path: &Path, content: &str) -> Result<()> {
@@ -122,6 +138,9 @@ fn atomic_write(path: &Path, content: &str) -> Result<()> {
 }
 
 fn checked_write(root: &Path, path: &str, content: &str, expected: &str) -> Result<()> {
+    if content.len() as u64 > MAX_TEXT_FILE_BYTES {
+        return Err("This file is larger than the editor's 5 MB text limit.".into());
+    }
     let target = path_in(root, path, true)?;
     let disk = fs::read_to_string(&target).map_err(err)?;
     if disk != expected { return Err("CONFLICT: This file changed on disk. Choose which version to keep.".into()); }
@@ -273,7 +292,7 @@ async fn read_file(path: String, state: tauri::State<'_, AppState>) -> Result<Di
             active(&store)?
         };
         let file = path_in(&root, &path, true)?;
-        if fs::metadata(&file).map_err(err)?.len() > 5_000_000 {
+        if fs::metadata(&file).map_err(err)?.len() > MAX_TEXT_FILE_BYTES {
             return Err("This file is larger than the editor's 5 MB text limit.".into());
         }
         Ok(DiskFile { path, content: fs::read_to_string(file).map_err(err)? })
@@ -315,6 +334,9 @@ async fn write_file(path: String, content: String, expected: String, state: taur
 async fn create_entry(path: String, directory: bool, content: String, state: tauri::State<'_, AppState>) -> Result<()> {
     let state = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        if !directory && content.len() as u64 > MAX_TEXT_FILE_BYTES {
+            return Err("This file is larger than the editor's 5 MB text limit.".into());
+        }
         let store = state.lock().map_err(err)?;
         let root = active(&store)?;
         ensure_parent(&root, &path)?;
@@ -374,17 +396,22 @@ async fn restore_entry(id: String, state: tauri::State<'_, AppState>) -> Result<
         Ok(deleted.path)
     }).await.map_err(err)?
 }
-fn collect_text(root: &Path, entries: &[Entry], files: &mut Vec<DiskFile>) -> Result<()> {
+fn collect_text_bounded(root: &Path, entries: &[Entry], files: &mut Vec<DiskFile>, total: &mut usize, max_total_bytes: usize) -> Result<()> {
     for entry in entries {
         if entry.directory {
-            collect_text(root, &entry.children, files)?;
+            collect_text_bounded(root, &entry.children, files, total, max_total_bytes)?;
         } else {
             let ext = Path::new(&entry.path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
             if matches!(ext.as_str(), "md" | "mdx" | "json" | "js" | "jsx" | "ts" | "tsx" | "mjs") {
                 let path = path_in(root, &entry.path, true)?;
-                if fs::metadata(&path).map_err(err)?.len() <= 5_000_000 {
+                let len = fs::metadata(&path).map_err(err)?.len();
+                if len <= MAX_TEXT_FILE_BYTES {
+                    if total.saturating_add(len as usize) > max_total_bytes {
+                        return Err("This folder contains more than 100 MB of text files. Open a smaller subfolder to move files with automatic link updates.".into());
+                    }
                     // One file in another encoding must not block every move in the project.
                     if let Ok(content) = String::from_utf8(fs::read(path).map_err(err)?) {
+                        *total = total.saturating_add(content.len());
                         files.push(DiskFile { path: entry.path.clone(), content });
                     }
                 }
@@ -392,6 +419,9 @@ fn collect_text(root: &Path, entries: &[Entry], files: &mut Vec<DiskFile>) -> Re
         }
     }
     Ok(())
+}
+fn collect_text(root: &Path, entries: &[Entry], files: &mut Vec<DiskFile>) -> Result<()> {
+    collect_text_bounded(root, entries, files, &mut 0, MAX_WORKSPACE_TEXT_BYTES)
 }
 #[tauri::command]
 async fn read_workspace_text(state: tauri::State<'_, AppState>) -> Result<Vec<DiskFile>> {
@@ -418,7 +448,7 @@ fn image_data_in(root: &Path, path: &str) -> Result<String> {
         "avif" => "image/avif",
         _ => return Err("Unsupported image format.".into()),
     };
-    if fs::metadata(&target).map_err(err)?.len() > 10_000_000 {
+    if fs::metadata(&target).map_err(err)?.len() > MAX_IMAGE_FILE_BYTES {
         return Err("Image is too large.".into());
     }
     Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(fs::read(target).map_err(err)?)))
@@ -652,5 +682,32 @@ mod tests {
             let b: u128 = pair[1].parse().unwrap();
             assert!(b > a, "{b} should be greater than {a}");
         }
+    }
+    #[test] fn list_bounded_rejects_excessive_depth_and_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let nested = dir.path().join("a/b/c");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("note.mdx"), "# Hi").unwrap();
+        assert!(list_bounded(dir.path(), dir.path(), 0, &mut 0, 2, 100).unwrap_err().contains("levels deep"));
+        assert!(list_bounded(dir.path(), dir.path(), 0, &mut 0, 5, 2).unwrap_err().contains("items"));
+        assert_eq!(list_bounded(dir.path(), dir.path(), 0, &mut 0, 5, 10).unwrap().len(), 1);
+    }
+    #[test] fn checked_write_rejects_oversized_content_without_touching_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("big.mdx"), "small").unwrap();
+        let huge = "a".repeat((MAX_TEXT_FILE_BYTES + 1) as usize);
+        assert!(checked_write(dir.path(), "big.mdx", &huge, "small").unwrap_err().contains("5 MB"));
+        assert_eq!(fs::read_to_string(dir.path().join("big.mdx")).unwrap(), "small");
+    }
+    #[test] fn collect_text_bounded_rejects_oversized_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.mdx"), "123456").unwrap();
+        fs::write(dir.path().join("b.mdx"), "123456").unwrap();
+        let entries = list(dir.path(), dir.path()).unwrap();
+        let mut files = vec![];
+        assert!(collect_text_bounded(dir.path(), &entries, &mut files, &mut 0, 10).unwrap_err().contains("100 MB"));
+        files.clear();
+        collect_text_bounded(dir.path(), &entries, &mut files, &mut 0, 12).unwrap();
+        assert_eq!(files.len(), 2);
     }
 }

@@ -27,6 +27,9 @@ export interface EditorLabels {
   /** `reason` is the message of the error, such as one from your `onSave`. Followed by `tryAgain`. */
   saveFailed: (reason: string) => string;
   tryAgain: string;
+  /** Error boundary fallback when the editor throws unexpectedly. */
+  editorCrashed: string;
+  reloadEditor: string;
   /** For developers who use `sync` without the plugin. */
   syncUnavailable: string;
 
@@ -188,6 +191,8 @@ export const defaultLabels: EditorLabels = {
   createFile: 'Create it',
   saveFailed: reason => 'Not saved. ' + reason,
   tryAgain: 'Try again',
+  editorCrashed: 'Something went wrong in the editor.',
+  reloadEditor: 'Reload editor',
   syncUnavailable: 'File sync is not answering. It needs the Inkdive plugin and only works with the dev server. On a published site, use onSave.',
 
   documentEditor: 'Document editor',
@@ -312,6 +317,8 @@ export const labelsEs: EditorLabels = {
   createFile: 'Crearlo',
   saveFailed: reason => 'No se ha guardado. ' + reason,
   tryAgain: 'Reintentar',
+  editorCrashed: 'Algo ha salido mal en el editor.',
+  reloadEditor: 'Recargar el editor',
   syncUnavailable: 'La sincronización de archivos no responde. Necesita el plugin de Inkdive y solo funciona con el servidor de desarrollo. En un sitio publicado, usa onSave.',
 
   documentEditor: 'Editor del documento',

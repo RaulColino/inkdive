@@ -321,6 +321,30 @@ test('says why there is no PNG in a way that a site can translate', async () => 
   }
   expect(reasons).toEqual(['Este diagrama está vacío.', 'draw.io no puede leer este diagrama.']);
 });
+test('wraps malformed base64 from draw.io in DrawingError(drawioUnreadable)', async () => {
+  const copy = `https://drawio.test/${++address}/`;
+  const reply = (source: Window, message: object) => window.dispatchEvent(new MessageEvent('message', { source, data: JSON.stringify(message) }));
+  const timer = setInterval(() => {
+    for (const element of document.querySelectorAll('iframe')) {
+      const source = element.contentWindow!;
+      if ((source as any).__badBase64) continue;
+      (source as any).__badBase64 = true;
+      source.postMessage = ((data: string) => {
+        const message = JSON.parse(data);
+        if (message.action === 'export') setTimeout(() => reply(source, { event: 'export', message, xml: '<mxfile/>', data: 'data:image/png;base64,!!!not-base64!!!' }));
+      }) as typeof source.postMessage;
+      reply(source, { event: 'init' });
+    }
+  }, 5);
+  try {
+    const error = await drawDiagram(xml('Idea'), copy).then(() => undefined, (problem: unknown) => problem);
+    expect(error).toBeInstanceOf(DrawingError);
+    expect((error as DrawingError).reason).toBe('drawioUnreadable');
+  } finally {
+    clearInterval(timer);
+    closeDrawio();
+  }
+});
 test('closing draw.io waits for the pictures that are being drawn', async () => {
   drawio = fakeDrawio();
   const copy = `https://drawio.test/${++address}/`, first = drawDiagram(xml('One'), copy), second = drawDiagram(xml('Two'), copy);

@@ -142,3 +142,52 @@ it('fades the handle in again at each block, and out when none is hovered', asyn
   await act(async () => move(-1));
   expect(look()).toBe('ink-handle-fade');
 });
+it('blocks unsafe URL schemes and blank images while allowing safe URLs', async () => {
+  const host = await open(page);
+  const fill = (field: HTMLInputElement, value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const apply = async () => {
+    const button = [...document.querySelectorAll<HTMLButtonElement>('.ink-url-popover button')].find(el => el.textContent === 'Apply')!;
+    await click(button);
+  };
+
+  // Blank/whitespace image URL inserts nothing.
+  await click(host.querySelector('[aria-label="Insert image"]'));
+  await fill(document.querySelector<HTMLInputElement>('[aria-label="Image URL"]')!, '   ');
+  await apply();
+  expect(tab.source).toBe(page);
+
+  // Unsafe schemes are rejected for both images and links.
+  for (const bad of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'vbscript:msgbox(1)', 'data:text/html,<script>alert(1)</script>']) {
+    await click(host.querySelector('[aria-label="Insert image"]'));
+    await fill(document.querySelector<HTMLInputElement>('[aria-label="Image URL"]')!, bad);
+    await apply();
+    expect(tab.source, bad).toBe(page);
+
+    await act(async () => { editorOf(host).commands.setTextSelection({ from: 10, to: 14 }); });
+    await click(document.querySelector('[aria-label="Link"]'));
+    await fill(document.querySelector<HTMLInputElement>('[aria-label="Link URL"]')!, bad);
+    await apply();
+    expect(tab.source, bad).toBe(page);
+  }
+
+  // Safe image data URL and safe links still work.
+  await click(host.querySelector('[aria-label="Insert image"]'));
+  await fill(document.querySelector<HTMLInputElement>('[aria-label="Image URL"]')!, 'data:image/png;base64,AA==');
+  await apply();
+  expect(tab.source).toContain('![](data:image/png;base64,AA==)');
+
+  await act(async () => { editorOf(host).commands.setTextSelection({ from: 10, to: 14 }); });
+  await click(document.querySelector('[aria-label="Link"]'));
+  await fill(document.querySelector<HTMLInputElement>('[aria-label="Link URL"]')!, 'https://example.com');
+  await apply();
+  expect(tab.source).toContain('https://example.com');
+
+  await act(async () => { editorOf(host).commands.setTextSelection({ from: 16, to: 20 }); });
+  await click(document.querySelector('[aria-label="Link"]'));
+  await fill(document.querySelector<HTMLInputElement>('[aria-label="Link URL"]')!, './guide.mdx');
+  await apply();
+  expect(tab.source).toContain('./guide.mdx');
+});

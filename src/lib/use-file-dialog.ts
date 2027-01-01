@@ -39,7 +39,7 @@ export function useFileDialog({ root, busy, entries, documents, openFile, refres
     try {
       const path = await bridge.restore(id);
       setLastDeleted(null);
-      localStorage.removeItem(LAST_DELETED);
+      try { localStorage.removeItem(LAST_DELETED); } catch { /* Ignore storage errors. */ }
       await refresh();
       notify('Restored ' + basename(path) + '.');
     } catch (error) { notify(message(error)); }

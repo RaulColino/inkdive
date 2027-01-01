@@ -12,7 +12,7 @@ async function answer(request: Promise<Response>, unavailable: () => string): Pr
   let response: Response;
   try { response = await request; } catch { throw new Error(unavailable()); }
   if (!response.headers.get('content-type')?.includes('application/json')) throw new Error(unavailable());
-  return { status: response.status, ...await response.json() };
+  try { return { status: response.status, ...await response.json() }; } catch { throw new Error(unavailable()); }
 }
 /**
  * Some frameworks, Astro among them, reload the page when a content file changes. The editor already shows
@@ -30,7 +30,13 @@ function listen(url: string, listener: (path: string) => void) {
   let stream = streams.get(url);
   if (!stream) {
     const source = new EventSource(url + '/events'), listeners = new Set<(path: string) => void>();
-    source.onmessage = event => { lastChange = Date.now(); listeners.forEach(each => each(JSON.parse(event.data).path)); };
+    source.onmessage = event => {
+      let data: { path?: string };
+      try { data = JSON.parse(event.data); } catch { return; }
+      if (typeof data?.path !== 'string') return;
+      lastChange = Date.now();
+      listeners.forEach(each => each(data.path!));
+    };
     // After a lost connection, changes may have been missed.
     let opened = false;
     source.onopen = () => { if (opened) listeners.forEach(each => each('*')); opened = true; };

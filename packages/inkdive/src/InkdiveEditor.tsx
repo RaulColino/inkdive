@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { CSSProperties } from 'react';
 import { DRAWIO_SITE } from './drawio/protocol';
 import { DocumentEditor } from './editor/DocumentEditor';
+import { ErrorBoundary } from './ErrorBoundary';
 import { resolveHandleVisibility } from './editor/handles';
 import type { HandleVisibility } from './editor/handles';
 import type { Theme } from './editor/layer';
@@ -55,8 +56,13 @@ export interface InkdiveEditorProps {
 const statusText = (labels: EditorLabels): Record<SaveStatus, string> => ({ loading: labels.loading, saved: labels.saved, modified: labels.unsaved, saving: labels.saving, conflict: labels.conflict, missing: labels.deleted, error: labels.notSaved });
 
 function LoadedEditor({ defaultValue = '', value, onChange, onSave, sync, saveDelay, components, resolveImage, uploadImage, onUploadsChange, drawio, theme = 'auto', handles, labels }: InkdiveEditorProps & { labels: EditorLabels }) {
-  const latest = useRef({ onChange, onSave, labels });
-  latest.current = { onChange, onSave, labels };
+  const latest = useRef({ onChange, onSave, onUploadsChange, labels });
+  latest.current = { onChange, onSave, onUploadsChange, labels };
+  const pendingUploads = useRef(0);
+  const uploadsChanged = useCallback((pending: number) => {
+    pendingUploads.current = pending;
+    latest.current.onUploadsChange?.(pending);
+  }, []);
   const [engine] = useState(() => components?.length ? createEngine(components) : defaultEngine);
   const [mode, setMode] = useState<'visual' | 'source'>('visual');
   const path = sync?.path, url = sync?.url, saves = !!sync || !!onSave;
@@ -69,11 +75,11 @@ function LoadedEditor({ defaultValue = '', value, onChange, onSave, sync, saveDe
 
   useEffect(() => {
     session.start();
-    // The browser asks before leaving a page with unsaved text.
+    // The browser asks before leaving a page with unsaved text or in-flight uploads.
     const leaving = (event: BeforeUnloadEvent) => {
-      if (!saves || ['saved', 'loading'].includes(session.state.status)) return;
-      void session.save();
-      event.preventDefault();
+      const hasUnsaved = saves && !['saved', 'loading'].includes(session.state.status);
+      if (hasUnsaved) void session.save();
+      if (hasUnsaved || pendingUploads.current > 0) event.preventDefault();
     };
     window.addEventListener('beforeunload', leaving);
     return () => { window.removeEventListener('beforeunload', leaving); session.stop(); };
@@ -108,7 +114,7 @@ function LoadedEditor({ defaultValue = '', value, onChange, onSave, sync, saveDe
       {status === 'error' && <button type="button" onClick={() => void session.save()}>{labels.tryAgain}</button>}
     </div></div>}
     <DocumentEditor key={path} document={{ path: path ?? labels.fileName + '.mdx', source, mode }} engine={engine} active embedded theme={theme} labels={labels}
-      handleVisibility={resolveHandleVisibility(handles)} loadImage={loadImage} uploadImage={uploadImage} onUploadsChange={onUploadsChange} drawio={drawio === true ? DRAWIO_SITE : drawio || undefined} onChange={change} onMode={setMode}
+      handleVisibility={resolveHandleVisibility(handles)} loadImage={loadImage} uploadImage={uploadImage} onUploadsChange={uploadsChanged} drawio={drawio === true ? DRAWIO_SITE : drawio || undefined} onChange={change} onMode={setMode}
       status={saves && <span className={'ink-status' + (problem ? ' ink-problem' : '')} role="status">{statusText(labels)[status]}</span>}/>
   </div>;
 }
@@ -120,6 +126,6 @@ export function InkdiveEditor(props: InkdiveEditorProps) {
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   return <div className={className} style={style}>
-    {ready ? <LoadedEditor {...rest} theme={theme} labels={labels}/> : <div className="inkdive ink-embedded" data-theme={theme}><div className="ink-loading">{labels.loading}</div></div>}
+    {ready ? <ErrorBoundary theme={theme} labels={labels}><LoadedEditor {...rest} theme={theme} labels={labels}/></ErrorBoundary> : <div className="inkdive ink-embedded" data-theme={theme}><div className="ink-loading">{labels.loading}</div></div>}
   </div>;
 }

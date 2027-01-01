@@ -139,3 +139,16 @@ it('returns 404 when the configured root folder does not exist', async () => {
     await missingServer.close();
   }
 });
+it('refuses oversized text files, directory images, and oversized images', async () => {
+  fs.writeFileSync(path.join(docs, 'huge.mdx'), 'a'.repeat(5_000_001));
+  expect((await get('huge.mdx')).status).toBe(413);
+
+  fs.mkdirSync(path.join(docs, 'guides/folder.png'));
+  expect((await call('GET', '/image?path=guides/page.mdx&src=./folder.png')).status).toBe(404);
+
+  fs.writeFileSync(path.join(docs, 'guides/huge.png'), Buffer.alloc(10_000_001));
+  expect((await call('GET', '/image?path=guides/page.mdx&src=./huge.png')).status).toBe(413);
+
+  // Server remains healthy afterward.
+  expect((await get('index.mdx')).status).toBe(200);
+});

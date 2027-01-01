@@ -16,6 +16,13 @@ export class DrawingError extends Error {
 }
 
 const START = 30_000, DRAW = 15_000, IDLE = 60_000;
+function decodeBase64(dataUrl: string): string {
+  try {
+    return atob(dataUrl.split(',')[1] || '');
+  } catch {
+    throw new DrawingError('drawioUnreadable');
+  }
+}
 /** Formulas are typeset shortly after a diagram opens. Compressed diagrams do not show whether they have any. */
 const needsTime = (xml: string) => !xml.includes('<mxGraphModel') || /\bmath="1"/.test(xml);
 
@@ -93,7 +100,7 @@ class Previews {
       frame.receive = (event, answered, result) => { if (event === 'export' && answered === id) { clearTimeout(timer); done(result || ''); } };
       send(frame.element, { action: 'export', format, theme: dark ? 'dark' : 'light', scale: format === 'png' ? 2 : 1, background, id });
     });
-    const bytes = atob(data.split(',')[1] || '');
+    const bytes = decodeBase64(data);
     const width = format === 'svg' ? Number(bytes.match(/^[^>]*\bwidth="([\d.]+)px"/)?.[1])
       : data.startsWith('data:image/png;base64,') && bytes.length >= 24 ? new DataView(Uint8Array.from(bytes.slice(16, 20), c => c.charCodeAt(0)).buffer).getUint32(0) / 2 : 0;
     if (!(width > 1)) throw new DrawingError('drawioUnreadable');
@@ -141,7 +148,7 @@ export function drawPreview(address: string, xml: string, dark: boolean, format:
 export async function drawDiagram(xml: string, drawio: string | true = true): Promise<Blob> {
   if (!xml.trim()) throw new DrawingError('nothingToDraw');
   const { src } = await previewsAt(drawio === true ? DRAWIO_SITE : drawio).once({ xml, dark: false, format: 'png', background: '#ffffff' });
-  return new Blob([Uint8Array.from(atob(src.split(',')[1]), character => character.charCodeAt(0))], { type: 'image/png' });
+  return new Blob([Uint8Array.from(decodeBase64(src), character => character.charCodeAt(0))], { type: 'image/png' });
 }
 /**
  * draw.io draws in a frame that is out of sight, and that closes a minute after its last picture.

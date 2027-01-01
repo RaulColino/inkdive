@@ -14,12 +14,23 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
       - run: npm ci
       - run: npm test
       # The app does not compile without the draw.io files.
       - run: node scripts/drawio.mjs
       - run: npx tsc -b && npx vite build
       - run: npm run build:package
+      - name: Verify published package archive
+        run: |
+          TARBALL=$(cd packages/inkdive && npm pack --ignore-scripts | tail -n 1)
+          tar -tzf "packages/inkdive/$TARBALL" | grep -q '^package/dist/index.js$'
+          tar -tzf "packages/inkdive/$TARBALL" | grep -q '^package/dist/blocks.js$'
+          tar -tzf "packages/inkdive/$TARBALL" | grep -q '^package/contract/blocks/v1/README.md$'
+          rm -f "packages/inkdive/$TARBALL"
+          node -e "import('./packages/inkdive/dist/engine.js').then(() => import('./packages/inkdive/dist/blocks.js')).then(() => import('./packages/inkdive/dist/vite.js'))"
       - run: cargo test --lib --locked
         working-directory: src-tauri
       - run: cargo clippy --lib --tests -- -D warnings
@@ -42,6 +53,8 @@ jobs:
       - run: flutter analyze
         working-directory: packages/inkdive_flutter
       - run: flutter test
+        working-directory: packages/inkdive_flutter
+      - run: dart pub publish --dry-run
         working-directory: packages/inkdive_flutter
       - run: flutter build web --release --no-web-resources-cdn
         working-directory: packages/inkdive_flutter/example

@@ -9,10 +9,17 @@ export const native = isTauri();
 export const drawio = native ? 'drawio://localhost/index.html' : '/drawio/index.html';
 const rawSamples = import.meta.glob('../../samples/**/*', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const initialSamples = Object.fromEntries(Object.entries(rawSamples).map(([p,c]) => [p.replace('../../samples/', ''), c]));
-let demo: Record<string,string> = JSON.parse(localStorage.getItem('inkdive.demo') || 'null') || initialSamples;
+function readDemo(): Record<string, string> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('inkdive.demo') || 'null');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, string>;
+  } catch { /* Fall back to bundled samples. */ }
+  return { ...initialSamples };
+}
+let demo: Record<string,string> = readDemo();
 const folders = new Set<string>();
 const deleted = new Map<string,{path:string; files:Record<string,string>}>();
-function persist() { localStorage.setItem('inkdive.demo', JSON.stringify(demo)); }
+function persist() { try { localStorage.setItem('inkdive.demo', JSON.stringify(demo)); } catch { /* Storage may be full or unavailable. */ } }
 export function flatten(entries: Entry[]): Entry[] { return entries.flatMap(e => [e, ...flatten(e.children || [])]); }
 function tree(): Entry[] {
   const dirs = new Set([...folders]);
@@ -41,7 +48,8 @@ export const bridge = {
   async openRoot(root:string): Promise<Workspace> { return invoke('open_workspace',{root}); },
   /** Falls back to the samples, and says why, when the previous project cannot be opened. */
   async openLast(): Promise<{workspace:Workspace;unavailable?:{root:string;reason:unknown}}> {
-    const root=localStorage.getItem('inkdive.projectRoot');
+    let root: string | null = null;
+    try { root = localStorage.getItem('inkdive.projectRoot'); } catch { /* Ignore storage errors. */ }
     if(native&&root){try{return {workspace:await bridge.openRoot(root)};}catch(reason){return {workspace:await bridge.openSample(),unavailable:{root,reason}};}}
     return {workspace:await bridge.openSample()};
   },

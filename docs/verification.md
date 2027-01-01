@@ -19,10 +19,13 @@ The [2026-12-31 verification report](verification-report.md) records the current
 - image uploads: placeholders, pasting, dropping, and choosing files, several images at once, failed uploads, and pages that change meanwhile, with stand-ins for the clipboard, the pointer, and the file chooser
 - descriptions of images and diagrams: typing that reaches the page at once, the caret in the middle of a text, Enter, undo and redo, words that are being composed, pasted line breaks, quotes in a diagram's description, pages that cannot be edited, and characters that are special in Markdown, which come back unchanged from every place an image can stand
 - the editor's texts: none is left outside the labels, Spanish has every one, and the language can change while a page is open, also for an image that is uploading
+- error boundaries and resilience: crash recovery in both `InkdiveEditor` and the desktop app shell, safe `localStorage` fallback on corrupted data, `beforeunload` warning while image uploads are pending, safe URL scheme checks in the link/image popover, and `DrawingError('drawioUnreadable')` on malformed draw.io base64
 - the website component: server rendering, controlled use, saving, errors, custom components, and forms
-- the dev server plugin on a real server: conflicts, paths outside the content folder, links, and requests from other sites
+- the dev server plugin on a real server: conflicts, paths outside the content folder, links, requests from other sites, oversized text/image limits, and directory-as-image handling
 
-`cargo test --lib` covers root boundaries, symlinks, stale writes, missing files, parent folder creation, capitalization-only renames, moves, interrupted-move recovery, and which files the draw.io address gives out.
+`cargo test --lib` covers root boundaries, symlinks, stale writes, missing files, parent folder creation, capitalization-only renames, moves, interrupted-move recovery, tree depth/entry limits, write size limits, workspace text byte limits, and which files the draw.io address gives out.
+
+CI also verifies the packed `inkdive` tarball contents and entrypoint imports (`engine`, `blocks`, `vite`) and runs `dart pub publish --dry-run` for `packages/inkdive_flutter`.
 
 The release workflow also checks the finished DMG: its signature, both processor architectures, the bundled samples and draw.io, and the license notices.
 
@@ -34,7 +37,7 @@ same original JSON fixtures as the TypeScript converter: exact known-content
 round trips, unknown and malformed blocks, nested fallback positions,
 immutable models, cycles, and resource limits. Widget checks cover all block
 kinds, host-controlled images and link targets, pointer and keyboard actions,
-semantics, tab selection, and a 360×480 viewport at 200% text. The standalone
+semantics, tab selection, keyboard navigation (tabs and horizontal code/table scrolling), nested container widths at 360×900 and 610×900, dark-mode diagram fallback contrast, system text-scaling preservation in the example, automated WCAG tap-target/label/contrast guidelines in light and dark modes, and a 360×480 viewport at 200% text. The standalone
 example has a web release build, and CI pins Flutter 3.50.4 for these checks.
 
 ## Not covered

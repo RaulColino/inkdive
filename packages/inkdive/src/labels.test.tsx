@@ -3,6 +3,7 @@ import { act, useState } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DocumentEditor } from './editor/DocumentEditor';
+import { ErrorBoundary } from './ErrorBoundary';
 import { defaultEngine } from './engine';
 import { defaultLabels, drawDiagram, DrawingError, InkdiveEditor, labelsEs } from './index';
 import type { EditorLabels, InkdiveEditorProps } from './index';
@@ -159,6 +160,18 @@ it('leaves no text in English, and uses every label', async () => {
   await unmount();
   ({ host, unmount } = await render(<DocumentEditor document={{ path: '1.mdx', source: broken, mode: 'source' }} engine={defaultEngine} active labels={labels} handleVisibility={{ hover: false, options: false, focused: false }} onChange={() => {}} onMode={() => {}}/>));
   look();
+
+  // Error boundary fallback and recovery.
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  let shouldThrow = true;
+  function Flaky() { if (shouldThrow) throw new Error('1'); return <p>1</p>; }
+  await unmount();
+  ({ host, unmount } = await render(<ErrorBoundary theme="dark" labels={labels}><Flaky/></ErrorBoundary>));
+  look();
+  shouldThrow = false;
+  await click(button(host, labels.reloadEditor));
+  expect(host.querySelector('p')?.textContent).toBe('1');
+  consoleError.mockRestore();
 
   // Saving.
   let settle: (error?: Error) => void = () => {};

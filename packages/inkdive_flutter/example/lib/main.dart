@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:inkdive_flutter/inkdive_flutter.dart';
@@ -14,6 +15,7 @@ class ReaderExample extends StatefulWidget {
 }
 
 class _ReaderExampleState extends State<ReaderExample> {
+  final ScrollController _scrollController = ScrollController();
   Object? source;
   InkdiveDocument? document;
   bool dark = false, largeText = false, futureContent = false;
@@ -29,6 +31,12 @@ class _ReaderExampleState extends State<ReaderExample> {
     } else {
       unawaited(load());
     }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> load() async {
@@ -65,6 +73,7 @@ class _ReaderExampleState extends State<ReaderExample> {
     final foreground = dark ? const Color(0xffe6e8ed) : const Color(0xff252a33);
     final link = dark ? const Color(0xff9bbcff) : const Color(0xff315edb);
     return WidgetsApp(
+        title: 'Inkdive reader',
         color: background,
         debugShowCheckedModeBanner: false,
         textStyle: TextStyle(
@@ -72,106 +81,118 @@ class _ReaderExampleState extends State<ReaderExample> {
             fontSize: 17,
             height: 1.5,
             color: foreground),
-        builder: (context, _) => FocusScope(
-            autofocus: true,
-            child: MediaQuery(
-                data: MediaQuery.of(context)
-                    .copyWith(textScaler: TextScaler.linear(largeText ? 2 : 1)),
-                child: ColoredBox(
-                    color: background,
-                    child: SafeArea(
-                        child: SingleChildScrollView(
-                            child: Center(
-                                child: ConstrainedBox(
-                                    constraints:
-                                        const BoxConstraints(maxWidth: 820),
-                                    child: Padding(
-                                        padding: const EdgeInsets.all(24),
-                                        child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.stretch,
+        builder: (context, _) {
+          final content = ColoredBox(
+              color: background,
+              child: SafeArea(
+                  child: SingleChildScrollView(
+                      controller: _scrollController,
+                      child: Center(
+                          child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 820),
+                              child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Semantics(
+                                            header: true,
+                                            headingLevel: 1,
+                                            container: true,
+                                            child: const Text('Inkdive reader',
+                                                style: TextStyle(
+                                                    fontSize: 30,
+                                                    fontWeight:
+                                                        FontWeight.w700))),
+                                        const Padding(
+                                            padding: EdgeInsets.only(
+                                                top: 6, bottom: 20),
+                                            child: Text(
+                                                'Portable content, native widgets.')),
+                                        Wrap(
+                                            spacing: 10,
+                                            runSpacing: 10,
                                             children: [
-                                              const Text('Inkdive reader',
-                                                  style: TextStyle(
-                                                      fontSize: 30,
-                                                      fontWeight:
-                                                          FontWeight.w700)),
-                                              const Padding(
-                                                  padding: EdgeInsets.only(
-                                                      top: 6, bottom: 20),
-                                                  child: Text(
-                                                      'Portable content, native widgets.')),
-                                              Wrap(
-                                                  spacing: 10,
-                                                  runSpacing: 10,
-                                                  children: [
-                                                    DemoButton(
-                                                        label: dark
-                                                            ? 'Light theme'
-                                                            : 'Dark theme',
-                                                        onPressed: () =>
-                                                            setState(() =>
-                                                                dark = !dark)),
-                                                    DemoButton(
-                                                        label: largeText
-                                                            ? 'Text: 200%'
-                                                            : 'Text: 100%',
-                                                        onPressed: () =>
-                                                            setState(() =>
-                                                                largeText =
-                                                                    !largeText)),
-                                                    DemoButton(
-                                                        label: futureContent
-                                                            ? 'Hide newer content'
-                                                            : 'Show newer content',
-                                                        onPressed:
-                                                            toggleFuture),
-                                                  ]),
-                                              Padding(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(vertical: 20),
-                                                  child: Semantics(
-                                                      liveRegion: true,
-                                                      child: Text(
-                                                          target == null
-                                                              ? 'Choose a link to see its target here.'
-                                                              : 'Link target: $target',
-                                                          style:
-                                                              const TextStyle(
-                                                                  fontSize:
-                                                                      14)))),
-                                              if (failed)
-                                                const Text(
-                                                    'The example content could not be loaded.')
-                                              else if (document == null)
-                                                const Text('Loading content…')
-                                              else
-                                                InkdiveReader(
-                                                    document: document!,
-                                                    style: InkdiveStyle(
-                                                        linkColor: link),
-                                                    onLink: (value) => setState(
-                                                        () => target = value),
-                                                    imageBuilder: (context,
-                                                            image) =>
-                                                        SizedBox(
-                                                            height: image
-                                                                    .diagram
-                                                                ? 150
-                                                                : 190,
-                                                            child: CustomPaint(
-                                                                painter: ExampleImagePainter(
-                                                                    diagram: image
-                                                                        .diagram)))),
-                                              const SizedBox(height: 32),
-                                            ]))))))))));
+                                              DemoButton(
+                                                  label: dark
+                                                      ? 'Light theme'
+                                                      : 'Dark theme',
+                                                  onPressed: () => setState(
+                                                      () => dark = !dark)),
+                                              DemoButton(
+                                                  label: largeText
+                                                      ? 'Text: 200%'
+                                                      : 'Text: 100%',
+                                                  toggled: largeText,
+                                                  onPressed: () => setState(
+                                                      () => largeText =
+                                                          !largeText)),
+                                              DemoButton(
+                                                  label: futureContent
+                                                      ? 'Hide newer content'
+                                                      : 'Show newer content',
+                                                  onPressed: toggleFuture),
+                                            ]),
+                                        Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                                vertical: 20),
+                                            child: Semantics(
+                                                liveRegion: true,
+                                                container: true,
+                                                child: Text(
+                                                    target == null
+                                                        ? 'Choose a link to see its target here.'
+                                                        : 'Link target: $target',
+                                                    style: const TextStyle(
+                                                        fontSize: 14)))),
+                                        if (failed)
+                                          Semantics(
+                                              liveRegion: true,
+                                              container: true,
+                                              child: const Text(
+                                                  'The example content could not be loaded.'))
+                                        else if (document == null)
+                                          const Text('Loading content…')
+                                        else
+                                          InkdiveReader(
+                                              document: document!,
+                                              style:
+                                                  InkdiveStyle(linkColor: link),
+                                              onLink: (value) => setState(
+                                                  () => target = value),
+                                              imageBuilder: (context, image) =>
+                                                  SizedBox(
+                                                      height: image.diagram
+                                                          ? 150
+                                                          : 190,
+                                                      child: CustomPaint(
+                                                          painter:
+                                                              ExampleImagePainter(
+                                                                  diagram: image
+                                                                      .diagram)))),
+                                        const SizedBox(height: 32),
+                                      ])))))));
+          final scaled = largeText
+              ? MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                      textScaler: TextScaler.linear(math.max(
+                          2.0, MediaQuery.textScalerOf(context).scale(1.0)))),
+                  child: content)
+              : content;
+          return PrimaryScrollController(
+              controller: _scrollController,
+              child: FocusScope(autofocus: true, child: scaled));
+        });
   }
 }
 
 class DemoButton extends StatefulWidget {
-  const DemoButton({super.key, required this.label, required this.onPressed});
+  const DemoButton(
+      {super.key, required this.label, required this.onPressed, this.toggled});
   final String label;
   final VoidCallback onPressed;
+  final bool? toggled;
   @override
   State<DemoButton> createState() => _DemoButtonState();
 }
@@ -181,6 +202,8 @@ class _DemoButtonState extends State<DemoButton> {
   @override
   Widget build(BuildContext context) => Semantics(
       button: true,
+      container: true,
+      toggled: widget.toggled,
       onTap: widget.onPressed,
       child: FocusableActionDetector(
           shortcuts: const {
@@ -199,18 +222,24 @@ class _DemoButtonState extends State<DemoButton> {
               excludeFromSemantics: true,
               child: MouseRegion(
                   cursor: SystemMouseCursors.click,
-                  child: DecoratedBox(
-                      decoration: BoxDecoration(
-                          border: Border.all(
-                              color: focused
-                                  ? const Color(0xff557fd0)
-                                  : const Color(0xff888888),
-                              width: focused ? 2 : 1),
-                          borderRadius: BorderRadius.circular(7)),
-                      child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 9),
-                          child: Text(widget.label)))))));
+                  child: ConstrainedBox(
+                      constraints:
+                          const BoxConstraints(minWidth: 48, minHeight: 48),
+                      child: DecoratedBox(
+                          decoration: BoxDecoration(
+                              border: Border.all(
+                                  color: focused
+                                      ? const Color(0xff557fd0)
+                                      : const Color(0xff888888),
+                                  width: focused ? 2 : 1),
+                              borderRadius: BorderRadius.circular(7)),
+                          child: Center(
+                              widthFactor: 1,
+                              heightFactor: 1,
+                              child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 10),
+                                  child: Text(widget.label)))))))));
 }
 
 /// Local illustration supplied by the example host: no asset service or network.

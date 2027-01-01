@@ -35,6 +35,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: async (_: string, callback: ()
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: async () => null }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: async () => () => {}, setTitle: async () => {}, destroy: async () => {} }) }));
 import App from './App';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { bridge } from './lib/bridge';
 import * as pdf from './lib/pdf';
 
@@ -343,4 +344,36 @@ it('says when the last project is unavailable, remembers it, and can retry', asy
 it('may move its window, which the title bar needs',async()=>{
   const {permissions}=JSON.parse(await readFile('src-tauri/capabilities/default.json','utf8'));
   expect(permissions).toContain('core:window:allow-start-dragging');
+});
+
+it('catches app crashes in AppErrorBoundary and recovers', async () => {
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  let fail = true;
+  function Broken() {
+    if (fail) throw new Error('Crash details');
+    return <p>Healthy</p>;
+  }
+  await unmount();
+  ({ host, unmount } = await render(
+    <AppErrorBoundary onReset={() => { fail = false; }}>
+      <Broken/>
+    </AppErrorBoundary>,
+  ));
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('Something went wrong');
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('drafts are kept');
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('Crash details');
+  await click(button(host, 'Reload Inkdive'));
+  expect(host.textContent).toContain('Healthy');
+  consoleError.mockRestore();
+});
+
+it('falls back to sample docs when stored demo JSON is corrupted', async () => {
+  const original = localStorage.getItem('inkdive.demo');
+  localStorage.setItem('inkdive.demo', '{not valid json');
+  vi.resetModules();
+  const fresh = await import('./lib/bridge');
+  const entries = await fresh.bridge.list();
+  expect(entries.length).toBeGreaterThan(0);
+  if (original === null) localStorage.removeItem('inkdive.demo');
+  else localStorage.setItem('inkdive.demo', original);
 });

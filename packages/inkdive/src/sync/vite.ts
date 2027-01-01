@@ -15,6 +15,7 @@ export interface InkdivePluginOptions {
 }
 const prepared = ['@tiptap/react', '@tiptap/core', '@tiptap/pm/state', '@tiptap/pm/transform', '@tiptap/starter-kit', '@tiptap/extension-node-range', '@tiptap/extension-code', '@tiptap/extension-code-block', '@tiptap/extension-heading', '@tiptap/extension-image', '@tiptap/extension-link', '@tiptap/extension-list', '@tiptap/extension-table', '@floating-ui/dom', 'lucide-react', 'acorn', 'unified', 'remark-parse', 'remark-gfm', 'remark-mdx', 'remark-frontmatter', 'remark-stringify'];
 const MAX_BYTES = 5_000_000;
+const MAX_IMAGE_BYTES = 10_000_000;
 const images: Record<string, string> = { '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif' };
 
 class Refused extends Error { constructor(readonly status: number, message: string) { super(message); } }
@@ -41,7 +42,18 @@ export function locate(root: string, relative: unknown, allowed: RegExp): string
   }
   return current;
 }
-const readText = (file: string) => { try { return fs.readFileSync(file, 'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; } };
+const readText = (file: string) => {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  if (!stat.isFile()) throw new Refused(400, 'Choose a file inside the content folder.');
+  if (stat.size > MAX_BYTES) throw new Refused(413, 'This file is too large.');
+  return fs.readFileSync(file, 'utf8');
+};
 /** Check and replace without a pause in between, so no other request can slip in. */
 function replace(file: string, content: string, expected: string | null): { conflict: string | null } | undefined {
   const disk = readText(file);
@@ -127,14 +139,32 @@ export function inkdive({ root, url = DEFAULT_URL, network = false }: InkdivePlu
             const source = (query.get('src') || '').replace(/[?#].*$/, '');
             const relative = path.posix.join(path.posix.dirname(page), source);
             const file = locate(folder, relative, /\.(?:svg|png|jpe?g|gif|webp|avif)$/i);
-            if (!fs.existsSync(file)) throw new Refused(404, 'This image does not exist.');
-            response.writeHead(200, {
+            let stat: fs.Stats;
+            try {
+              stat = fs.statSync(file);
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Refused(404, 'This image does not exist.');
+              throw error;
+            }
+            if (!stat.isFile()) throw new Refused(404, 'This image does not exist.');
+            if (stat.size > MAX_IMAGE_BYTES) throw new Refused(413, 'This image is too large.');
+            const headers = {
               'content-type': images[path.extname(file).toLowerCase()],
               'cache-control': 'no-cache',
               'x-content-type-options': 'nosniff',
               'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            };
+            const stream = fs.createReadStream(file);
+            stream.on('open', () => {
+              response.writeHead(200, headers);
+              stream.pipe(response);
             });
-            return void fs.createReadStream(file).pipe(response);
+            stream.on('error', error => {
+              server.config.logger.error('Inkdive: ' + error.message);
+              if (!response.headersSent) send(404, { error: 'This image does not exist.' });
+              else response.destroy();
+            });
+            return;
           }
           if (route === 'GET /client.js') {
             // Vite skips a reload when a listener throws.

@@ -41,6 +41,15 @@ import { DiagramBlock, insertDiagram } from '../drawio/DiagramBlock';
 
 export interface EditorDocument { path: string; source: string; mode: 'visual' | 'source' }
 const syntaxError=(error:unknown)=>error instanceof Error?error.message:String(error);
+function isSafeUrl(raw: string, kind: 'link' | 'image'): boolean {
+  const cleaned = raw.trim().replace(/[\u0000-\u001f\u007f\s]+/g, '');
+  const match = cleaned.match(/^([a-z][a-z0-9+.-]*):/i);
+  if (!match) return true;
+  const scheme = match[1].toLowerCase();
+  if (scheme === 'javascript' || scheme === 'vbscript') return false;
+  if (scheme === 'data') return kind === 'image' && /^data:image\//i.test(cleaned);
+  return true;
+}
 
 const getAttr = (node:NodeViewProps['node'], name:string) => (node.attrs.attributes || []).find((a:any)=>a.type==='mdxJsxAttribute' && a.name===name)?.value || '';
 function setAttr(props:NodeViewProps, name:string, value:string) {
@@ -334,7 +343,19 @@ export function DocumentEditor({ document, engine, onChange, onMode, active, han
   const run=(action:Action)=>{setMenu(null);action.run(editor);};
   const actionList=(ids:string[])=>actions.filter(a=>ids.includes(a.id)).map(a=><button type="button" role="menuitem" key={a.id} onMouseDown={e=>e.preventDefault()} onClick={()=>run(a)}>{a.icon}<span>{a.label}</span></button>);
   const componentNames=[...engine.specs.values()].filter(spec=>spec.template).map(spec=>spec.name);
-  const setLink=()=>{if(linkMode==='image')editor.chain().focus().setImage({src:url,alt:alt.trim()}).run();else if(url)editor.chain().focus().extendMarkRange('link').setLink({href:url}).run();else editor.chain().focus().unsetLink().run();setLinkMode(null);setUrl('');setAlt('');};
+  const setLink = () => {
+    const trimmed = url.trim();
+    if (linkMode === 'image') {
+      if (trimmed && isSafeUrl(trimmed, 'image')) editor.chain().focus().setImage({ src: trimmed, alt: alt.trim() }).run();
+    } else if (!trimmed) {
+      editor.chain().focus().unsetLink().run();
+    } else if (isSafeUrl(trimmed, 'link')) {
+      editor.chain().focus().extendMarkRange('link').setLink({ href: trimmed }).run();
+    }
+    setLinkMode(null);
+    setUrl('');
+    setAlt('');
+  };
   // While a word of a description is being composed, as in Japanese, Enter only accepts that word.
   const linkKeys=(e:ReactKeyboardEvent)=>{if(e.key==='Enter'&&!(linkMode==='image'&&isComposing(e))){e.preventDefault();setLink();}if(e.key==='Escape')setLinkMode(null);};
   const visual=active&&document.mode==='visual'&&!error;

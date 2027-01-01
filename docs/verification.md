@@ -6,6 +6,8 @@ The [2026-12-31 verification report](verification-report.md) records the current
 
 `npm test` covers:
 
+- the version 1 block contract: public producer types, shared MDX/JSON fixtures, all block kinds, semantic constraints, unsupported source, and fixture cases for newer or malformed reader input
+- portable conversion: all shared MDX/output pairs, aggregated nested diagnostics without partial output, static attributes without execution, malformed input, source and link preservation, input immutability, cycles, and resource limits (Flutter rendering remains a separate implementation step)
 - the MDX engine: untouched source, single-block edits, file style, escaping, components, and list and divider edge cases
 - compilation of the samples with the standard MDX compiler
 - undo and caret behavior when a page is reloaded from disk or repaired in source view

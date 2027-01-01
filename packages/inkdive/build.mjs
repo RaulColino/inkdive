@@ -12,7 +12,7 @@ await build({
   root, configFile: false, logLevel: 'warn', publicDir: false,
   build: {
     outDir: dist, emptyOutDir: true, minify: false, target: 'es2022',
-    lib: { entry: { index: 'src/index.ts', engine: 'src/engine/index.ts', vite: 'src/sync/vite.ts' }, formats: ['es'] },
+    lib: { entry: { index: 'src/index.ts', engine: 'src/engine/index.ts', blocks: 'src/blocks/index.ts', vite: 'src/sync/vite.ts' }, formats: ['es'] },
     rollupOptions: { external: [/^node:/, ...external], output: { chunkFileNames: '[name].js' } },
   },
 });

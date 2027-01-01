@@ -1,0 +1,76 @@
+[
+  {
+    "type": "heading",
+    "level": 1,
+    "text": [
+      {
+        "text": "¿Qué cambia? 🙂"
+      }
+    ]
+  },
+  {
+    "type": "paragraph",
+    "text": [
+      {
+        "text": "Bold ",
+        "bold": true
+      },
+      {
+        "text": "and italic",
+        "bold": true,
+        "italic": true
+      },
+      {
+        "text": ", "
+      },
+      {
+        "text": "gone",
+        "strike": true
+      },
+      {
+        "text": ", "
+      },
+      {
+        "text": "List<String>",
+        "code": true
+      },
+      {
+        "text": " and "
+      },
+      {
+        "text": "a bold link",
+        "link": {
+          "url": "https://example.com/guide"
+        },
+        "bold": true
+      },
+      {
+        "text": "."
+      }
+    ]
+  },
+  {
+    "type": "paragraph",
+    "text": [
+      {
+        "text": "Line one"
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "text": "Line two & literal comparison: n1<n2 and 3 > 2. 日本語 é."
+      }
+    ]
+  },
+  {
+    "type": "image",
+    "alt": "A ] bracket and * literal",
+    "src": "./assets/detail.webp"
+  },
+  {
+    "type": "code",
+    "language": "tsx",
+    "text": "const label = \"<safe>\";"
+  }
+]

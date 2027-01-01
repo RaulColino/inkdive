@@ -33,7 +33,7 @@ import 'inkdive/styles.css';
 <InkdiveEditor defaultValue={source} onSave={save} />
 ~~~
 
-It can also save straight to your files while you develop. See the [package guide](packages/inkdive/README.md).
+It can also save straight to your files while you develop. See the [package guide](packages/inkdive/README.md). The [block contract and shared fixtures](packages/inkdive/contract/blocks/v1/README.md) define the published content that the planned Flutter reader will display.
 
 ## Edit a project
 

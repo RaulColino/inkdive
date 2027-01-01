@@ -1,0 +1,39 @@
+{
+  "formatVersion": 1,
+  "producerCases": [
+    {
+      "name": "all-blocks",
+      "source": "all-blocks.mdx",
+      "blocks": "all-blocks.blocks.json"
+    },
+    {
+      "name": "nested",
+      "source": "nested.mdx",
+      "blocks": "nested.blocks.json"
+    },
+    {
+      "name": "text",
+      "source": "text.mdx",
+      "blocks": "text.blocks.json"
+    },
+    {
+      "name": "minimal",
+      "source": "minimal.mdx",
+      "blocks": "minimal.blocks.json"
+    },
+    {
+      "name": "empty",
+      "source": "empty.mdx",
+      "blocks": "empty.blocks.json"
+    },
+    {
+      "name": "metadata",
+      "source": "metadata.mdx",
+      "blocks": "metadata.blocks.json"
+    }
+  ],
+  "invalidBlocks": "invalid-blocks.json",
+  "readerCases": "reader-cases.json",
+  "unsupportedSource": "unsupported-source.json",
+  "provenance": "provenance.json"
+}

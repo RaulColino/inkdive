@@ -1,0 +1,149 @@
+[
+  {
+    "type": "heading",
+    "level": 1,
+    "text": [
+      {
+        "text": "One"
+      }
+    ]
+  },
+  {
+    "type": "heading",
+    "level": 2,
+    "text": [
+      {
+        "text": "Two"
+      }
+    ]
+  },
+  {
+    "type": "heading",
+    "level": 3,
+    "text": [
+      {
+        "text": "Three"
+      }
+    ]
+  },
+  {
+    "type": "heading",
+    "level": 4,
+    "text": [
+      {
+        "text": "Four"
+      }
+    ]
+  },
+  {
+    "type": "heading",
+    "level": 5,
+    "text": [
+      {
+        "text": "Five"
+      }
+    ]
+  },
+  {
+    "type": "heading",
+    "level": 6,
+    "text": [
+      {
+        "text": "Six"
+      }
+    ]
+  },
+  {
+    "type": "list",
+    "ordered": true,
+    "start": 0,
+    "items": [
+      [
+        {
+          "type": "paragraph",
+          "text": [
+            {
+              "text": "Zero"
+            }
+          ]
+        }
+      ],
+      [
+        {
+          "type": "paragraph",
+          "text": [
+            {
+              "text": "One"
+            }
+          ]
+        }
+      ]
+    ]
+  },
+  {
+    "type": "callout",
+    "kind": "error",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "text": [
+          {
+            "text": "Failure."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "type": "callout",
+    "kind": "success",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "text": [
+          {
+            "text": "Done."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "type": "table",
+    "align": [
+      null,
+      null
+    ],
+    "header": [
+      [
+        {
+          "text": "Empty"
+        }
+      ],
+      [
+        {
+          "text": "Value"
+        }
+      ]
+    ],
+    "rows": [
+      [
+        [],
+        [
+          {
+            "text": "0"
+          }
+        ]
+      ]
+    ]
+  },
+  {
+    "type": "code",
+    "text": "plain code"
+  },
+  {
+    "type": "image",
+    "src": "asset:decoration",
+    "alt": ""
+  }
+]

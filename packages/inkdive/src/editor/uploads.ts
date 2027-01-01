@@ -56,7 +56,7 @@ function imagesIn(data: DataTransfer | null): File[] {
 }
 
 /** The nearest place at or after `$pos` where a paragraph can stand: an image gets a line of its own. */
-function lineAt($pos: ResolvedPos): number {
+export function lineAt($pos: ResolvedPos): number {
   const { doc } = $pos, { paragraph } = doc.type.schema.nodes, first = doc.firstChild;
   let at = doc.content.size, depth = $pos.depth;
   // A table cell is one line of Markdown, so an image for a place in a table goes below the table.

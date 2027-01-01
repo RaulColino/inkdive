@@ -35,6 +35,7 @@ import { Blocks, Bold, Italic, Strikethrough, Code2, Link2, ChevronDown, Heading
 import { caretNear, replaceDocument } from './replace-document';
 import { ViewContext } from './view-context';
 import type { LoadImage } from './view-context';
+import { Description, isComposing } from './Description';
 import { sendAtCaret, Uploads, uploadsIn } from './uploads';
 import type { UploadHost, UploadImage, UploadProblem } from './uploads';
 import { DiagramBlock, insertDiagram } from '../drawio/DiagramBlock';
@@ -71,7 +72,7 @@ function CodeBlock(props:NodeViewProps) {
     <div className="ink-code-pre"><NodeViewContent/></div>
   </NodeViewWrapper>;
 }
-function ImageBlock({node}:NodeViewProps) {
+function ImageBlock({node,editor,getPos,updateAttributes}:NodeViewProps) {
   const {loadImage,labels}=useContext(ViewContext);
   const [src,setSrc]=useState(''),[missing,setMissing]=useState('');
   useEffect(()=>{
@@ -82,7 +83,10 @@ function ImageBlock({node}:NodeViewProps) {
     Promise.resolve(direct?value:loadImage(value)).then(url=>{if(active)setSrc(url);}).catch(()=>{if(active)setMissing(value);});
     return ()=>{active=false;};
   },[node.attrs.src,loadImage]);
-  return <NodeViewWrapper as="figure" className="ink-image-block" contentEditable={false}>{src&&!missing?<img src={src} onError={()=>setMissing(node.attrs.src)} alt={node.attrs.alt || ''}/>:<div className="ink-image-missing">{missing?labels.imageNotFound(missing):labels.loadingImage}</div>}{node.attrs.alt && <figcaption>{node.attrs.alt}</figcaption>}</NodeViewWrapper>;
+  return <NodeViewWrapper as="figure" className="ink-image-block" contentEditable={false}>{src&&!missing?<img src={src} onError={()=>setMissing(node.attrs.src)} alt={node.attrs.alt || ''}/>:<div className="ink-image-missing">{missing?labels.imageNotFound(missing):labels.loadingImage}</div>}
+    {/* The page reads an image without a description as `alt: null`, so that is what an emptied field writes: the image is then as it was. */}
+    <Description as="figcaption" editor={editor} getPos={getPos} value={node.attrs.alt || ''} onChange={alt=>updateAttributes({alt:alt||null})} name={labels.imageDescription} hint={labels.imageDescriptionMissing} needed/>
+  </NodeViewWrapper>;
 }
 function ComponentBlock(props:NodeViewProps) {
   const {node,selected}=props,{labels}=useContext(ViewContext);
@@ -263,7 +267,7 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
   const componentNames=[...engine.specs.values()].filter(spec=>spec.template).map(spec=>spec.name);
   const setLink=()=>{if(linkMode==='image')editor.chain().focus().setImage({src:url,alt:alt.trim()}).run();else if(url)editor.chain().focus().extendMarkRange('link').setLink({href:url}).run();else editor.chain().focus().unsetLink().run();setLinkMode(null);setUrl('');setAlt('');};
   // While a word of a description is being composed, as in Japanese, Enter only accepts that word.
-  const linkKeys=(e:ReactKeyboardEvent)=>{if(e.key==='Enter'&&!(linkMode==='image'&&e.nativeEvent.isComposing)){e.preventDefault();setLink();}if(e.key==='Escape')setLinkMode(null);};
+  const linkKeys=(e:ReactKeyboardEvent)=>{if(e.key==='Enter'&&!(linkMode==='image'&&isComposing(e))){e.preventDefault();setLink();}if(e.key==='Escape')setLinkMode(null);};
   const visual=active&&document.mode==='visual'&&!error;
   return <ViewContext.Provider value={{source:()=>onMode('source'),loadImage,drawio,theme,labels}}><div className={'inkdive'+(embedded?' ink-embedded':'')} data-theme={theme}>
     {notice&&<div className="ink-notice ink-upload-notice" role="alert"><span>{notice.reason==='uploadFailed'?labels.uploadFailed(notice.detail):labels[notice.reason]}</span><button type="button" onClick={()=>setNotice(null)}>{labels.dismiss}</button></div>}

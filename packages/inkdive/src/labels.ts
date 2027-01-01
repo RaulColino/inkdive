@@ -100,8 +100,9 @@ export interface EditorLabels {
   /** Name of the same field, for screen readers. */
   imageUrl: string;
   imageExample: string;
+  /** Above the field for a description when an image is inserted by its address. Also the name of the field below every image, for screen readers. */
   imageDescription: string;
-  /** Says who the description is for, below its field. */
+  /** Says who the description is for, below its field, when an image is inserted by its address. */
   imageDescriptionHint: string;
   apply: string;
   cancel: string;
@@ -115,6 +116,8 @@ export interface EditorLabels {
   codeExample: string;
   loadingImage: string;
   imageNotFound: (address: string) => string;
+  /** Stands in the field below an image while the image has no description, next to a warning sign. */
+  imageDescriptionMissing: string;
   /** Stands in the place of an image while it uploads. */
   uploadingImage: string;
   /** `reason` is the message of the error, such as one from your `uploadImage`. Followed by `dismiss`. */
@@ -247,6 +250,7 @@ export const defaultLabels: EditorLabels = {
   codeExample: '// Your example',
   loadingImage: 'Loading image…',
   imageNotFound: address => 'Image not found: ' + address,
+  imageDescriptionMissing: 'Describe this image for people who cannot see it.',
   uploadingImage: 'Uploading image…',
   uploadFailed: reason => 'Not uploaded. ' + reason,
   uploadWithoutPath: 'Not uploaded. The upload did not return a path.',
@@ -368,6 +372,7 @@ export const labelsEs: EditorLabels = {
   codeExample: '// Tu ejemplo',
   loadingImage: 'Cargando imagen…',
   imageNotFound: address => 'No se encuentra la imagen: ' + address,
+  imageDescriptionMissing: 'Describe esta imagen para quienes no pueden verla.',
   uploadingImage: 'Subiendo imagen…',
   uploadFailed: reason => 'No se ha subido. ' + reason,
   uploadWithoutPath: 'No se ha subido. La subida no ha devuelto ninguna ruta.',

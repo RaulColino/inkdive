@@ -123,7 +123,18 @@
 .inkdive .ink-diagram-frame{position:relative;flex:1;min-height:0}
 .inkdive .ink-diagram-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .inkdive .ink-diagram-wait{position:absolute;inset:0;display:grid;place-items:center;background:var(--ink-panel);color:var(--ink-soft);font-size:13px}
-.inkdive .ink-image-block figcaption{font-size:11px;color:var(--ink-muted);text-align:center;margin-top:8px}
+/* The description of an image or a diagram. Its text is drawn twice in the same place: in the field, and out of sight to give the field its height. */
+.inkdive .ink-description{display:flex;align-items:flex-start;gap:6px;margin:8px 0 0;font-size:12px;line-height:1.5;color:var(--ink-soft);text-align:start}
+.inkdive .ink-description>svg{margin-top:6px;color:var(--ink-warn)}
+.inkdive .ink-description-field{flex:1;min-width:0;display:grid}
+.inkdive .ink-description-field::after{content:attr(data-text) " ";visibility:hidden}
+.inkdive .ink-description-field>*,.inkdive .ink-description-field::after{grid-area:1/1;min-width:0;padding:3px 7px;border:1px solid transparent;border-radius:5px;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.inkdive .ink-description textarea{display:block;width:100%;resize:none;overflow:hidden;background:none}
+.inkdive .ink-description.ink-empty textarea{border-color:var(--ink-line)}
+.inkdive .ink-description.ink-undescribed textarea{border-color:var(--ink-line-strong)}
+.inkdive .ink-description textarea:is(:hover,:focus){border-color:var(--ink-line-strong);background:var(--ink-input)}
+.inkdive .ink-description-hint{pointer-events:none;color:var(--ink-muted)}
+.inkdive .ink-undescribed .ink-description-hint{color:var(--ink-warn)}
 .inkdive .ink-image-missing{padding:35px;background:var(--ink-panel);border:1px dashed var(--ink-line-strong);border-radius:9px;color:var(--ink-muted);font-size:12px}
 
 /* Components */
@@ -262,7 +273,8 @@
   .inkdive .ink-more-menu{right:-6px}
   .inkdive .ink-url-popover{flex-wrap:wrap}
   .inkdive .ink-url-popover label{flex:1 1 100%;min-width:0}
-  .inkdive .ink-url-popover input,.inkdive .ink-component-props input{font-size:16px}
+  .inkdive .ink-url-popover input,.inkdive .ink-component-props input,.inkdive .ink-description{font-size:16px}
+  .inkdive .ink-description>svg{margin-top:9px}
   .inkdive .ink-source-editor{height:calc(100dvh - 100px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
   .inkdive .ink-source-caption{height:auto;min-height:52px;flex-wrap:wrap;padding:8px 20px;overflow-wrap:anywhere}
   .inkdive .ink-source-caption span{margin-left:0}

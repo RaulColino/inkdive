@@ -3,7 +3,7 @@ import { act, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { InkdiveEditor, labelsEs } from '../index';
 import type { EditorLabels, InkdiveEditorProps } from '../index';
-import { button, click, editorOf, render, typeAt, wait } from '../test/dom';
+import { button, click, editorOf, render, sourceOf, typeAt, wait } from '../test/dom';
 
 const image = (name: string, type = 'image/png') => new File(['pixels'], name, { type });
 /** Uploads that the test finishes by hand, in any order. */
@@ -280,7 +280,7 @@ it('never writes over text that was edited in source view while an image was upl
   await open({ defaultValue: 'One.\n', uploadImage });
   const toSource = async () => { if (!button(host, 'MDX source')) await click(host.querySelector('[aria-label="More tools"]')); await click(button(host, 'MDX source')); };
   const edit = (text: string) => act(async () => {
-    const area = host.querySelector('textarea')!;
+    const area = sourceOf(host);
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, text);
     area.dispatchEvent(new Event('input', { bubbles: true }));
   });
@@ -288,13 +288,13 @@ it('never writes over text that was edited in source view while an image was upl
   await paste([image('a.png')]);
   await toSource();
   await settle(() => sent[0].done('media/1'));
-  expect(host.querySelector('textarea')!.value).toBe('One.\n\n![](media/1)\n');
+  expect(sourceOf(host).value).toBe('One.\n\n![](media/1)\n');
   await click(button(host, 'Visual editing'));
   await paste([image('b.png')]);
   await toSource();
   await edit('Rewritten by hand.\n');
   await settle(() => sent[1].done('media/2'));
-  expect(host.querySelector('textarea')!.value).toBe('Rewritten by hand.\n');
+  expect(sourceOf(host).value).toBe('Rewritten by hand.\n');
   expect(source()).toBe('Rewritten by hand.\n');
   expect(alert()).toContain('its place in the page is gone');
   expect(counts().at(-1)).toBe(0);

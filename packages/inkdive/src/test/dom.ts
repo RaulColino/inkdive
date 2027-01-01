@@ -28,6 +28,8 @@ export async function click(element: Element | null | undefined) {
   await wait();
 }
 export const button = (host: Element, text: string) => [...host.querySelectorAll('button')].find(b => b.textContent!.trim().startsWith(text));
+/** The field with the MDX source. Images and diagrams have fields of their own, for their descriptions. */
+export const sourceOf = (host: Element) => host.querySelector<HTMLTextAreaElement>('.ink-source-editor textarea')!;
 export const editorOf = (host: Element) => (host.querySelector('.document-pane:not([hidden]) .ink-prose, .ink-prose') as unknown as { editor: Editor }).editor;
 export async function typeAt(editor: Editor, position: number, text: string) {
   await act(async () => { editor.commands.setTextSelection(position); });

@@ -4,7 +4,7 @@ import { afterEach, expect, test } from 'vitest';
 import { DocumentEditor } from '../editor/DocumentEditor';
 import { DEFAULT_HANDLE_VISIBILITY } from '../editor/handles';
 import { defaultEngine, parse, serialize } from '../engine';
-import { button, click, editorOf, render, wait } from '../test/dom';
+import { button, click, editorOf, render, sourceOf, wait } from '../test/dom';
 import { closeDrawio, drawDiagram, DrawingError, labelsEs } from '../index';
 import { frameAddress } from './protocol';
 import { cleanXml, describe as labels, widthOf } from './xml';
@@ -164,7 +164,7 @@ test('says when a diagram is empty or cannot be read, and keeps its text', async
   await wait(500);
   expect(broken.host.querySelector('[role=alert]')!.textContent).toBe('draw.io cannot read this diagram.');
   await click(button(broken.host, 'Edit source'));
-  expect(broken.host.querySelector('textarea')!.value).toContain('broken');
+  expect(sourceOf(broken.host).value).toContain('broken');
   expect(broken.changes).toEqual([]);
   await empty.unmount(); await broken.unmount();
 });

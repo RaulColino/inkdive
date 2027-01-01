@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createEngine, diagrams, parse, withDiagramPng } from './index';
-import { settingOf, withSetting } from './diagrams';
+import { createEngine, diagrams, parse, serialize, withDiagramPng } from './index';
+import { diagramNodes, settingOf, withSetting } from './diagrams';
 
 const fence = '`'.repeat(3), drawing = (id: string) => `<mxfile><diagram id="${id}">7Vhdb</diagram></mxfile>`;
 const block = (id: string, info = 'drawio', indent = '') => [fence + info, drawing(id), fence].map(line => indent + line).join('\n');
@@ -115,6 +115,23 @@ describe('settings on the first line of a code block', () => {
     expect(withSetting('alt="see png=x"', 'png', undefined)).toBe('alt="see png=x"');
     expect(withSetting('png=a alt="b" png=c', 'png', 'media/1')).toBe('png=media/1 alt="b"');
     expect(withSetting('alt="b"', 'alt', 'two words')).toBe('alt="two words"');
+  });
+  it('hold a description, also with characters that a first line cannot hold as they are', () => {
+    // The page of this file has a diagram at the top, in a list, in a component, and in a quote.
+    const descriptions = ['Esquema', 'Entidad-relación de usuarios', 'usa `SELECT *`', '`', '``` ~~~', 'AT&amp;T y R&D', '&copy;', 'a\\b', 'a \\* b', '\\', 'x=1', 'png=media/9', '{x} <y> [z]', 'a | b', '“entre comillas”', "it's", '日本語', '# a', 'a  b'];
+    for (const description of descriptions) for (const index of [0, 1, 2, 3]) {
+      const { doc, snapshot } = parse(page), node = diagramNodes(doc)[index], before = node.attrs!.meta;
+      node.attrs!.meta = withSetting(before, 'alt', description);
+      const written = serialize(doc, snapshot), read = diagrams(written)[index];
+      expect([settingOf(read.meta, 'alt'), read.png, read.xml], `${description} in ${JSON.stringify(written)}`).toEqual([description, settingOf(before, 'png'), drawing('abcd'[index])]);
+      // And without it, the diagram is as it was. The first one had a description before.
+      const again = parse(written), same = diagramNodes(again.doc)[index];
+      same.attrs!.meta = withSetting(same.attrs!.meta, 'alt', undefined);
+      expect(diagrams(serialize(again.doc, again.snapshot))).toEqual(diagrams(index ? page : page.replace('alt="Entidad-relación" ', '')));
+    }
+    // One word needs no quotes, and both ways are read the same.
+    expect([withSetting('width=640', 'alt', 'Esquema'), settingOf('alt=Esquema width=640', 'alt'), settingOf('alt="Esquema" width=640', 'alt')]).toEqual(['alt=Esquema width=640', 'Esquema', 'Esquema']);
+    expect(() => withSetting(null, 'alt', 'The "Save" button')).toThrow('quotes or line breaks');
   });
   it('are removed with the space in front of them', () => {
     expect(withSetting('png=media/1', 'png', undefined)).toBeNull();

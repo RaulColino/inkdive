@@ -6,6 +6,7 @@ import { DEFAULT_HANDLE_VISIBILITY } from '../editor/handles';
 import { defaultEngine, parse, serialize } from '../engine';
 import { button, click, editorOf, render, sourceOf, wait } from '../test/dom';
 import { closeDrawio, drawDiagram, DrawingError, labelsEs } from '../index';
+import { withCurlyQuotes } from './DiagramBlock';
 import { frameAddress } from './protocol';
 import { cleanXml, describe as labels, widthOf } from './xml';
 
@@ -123,6 +124,75 @@ test('forgets the picture of a diagram when the drawing changes, and undo brings
   expect(view.latest()).toBe(source);
   await view.unmount();
 });
+const described = (host: Element) => host.querySelector<HTMLTextAreaElement>('.ink-diagram textarea')!;
+/** What a keyboard does: the field has the new text and the caret, and then it says so. */
+const type = (field: HTMLTextAreaElement, text: string, caret = text.length) => act(async () => {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, text);
+  field.setSelectionRange(caret, caret);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+});
+test('describes a diagram in a field below it, as alt on its first line, and keeps its picture', async () => {
+  drawio = fakeDrawio();
+  const source = page(xml('Idea'), 'drawio png=media/1 width=640'), view = await open(source), field = described(view.host);
+  expect([field.value, field.getAttribute('aria-label'), view.host.querySelector('img')!.alt]).toEqual(['', 'Description of the diagram', 'Diagram: Idea']);
+  // A diagram can do without a description, so the empty field has a hint and no warning sign.
+  const box = field.closest('.ink-description')!;
+  expect([document.getElementById(field.getAttribute('aria-describedby')!)!.textContent, box.querySelector('svg'), box.className]).toEqual(['Describe this diagram for people who cannot see it. Optional.', null, 'ink-description ink-empty']);
+  field.focus();
+  await type(field, 'Esquema');
+  expect(view.latest()).toBe(page(xml('Idea'), 'drawio alt=Esquema png=media/1 width=640'));
+  await type(field, 'Esquema de tablas');
+  expect(view.latest()).toBe(page(xml('Idea'), 'drawio alt="Esquema de tablas" png=media/1 width=640'));
+  expect([view.host.querySelector('img')!.alt, box.querySelector('.ink-description-hint'), document.activeElement === field, described(view.host) === field]).toEqual(['Esquema de tablas', null, true, true]);
+  // One step back for the burst of typing, with the keyboard still in the field.
+  await act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true, cancelable: true })); });
+  expect([view.latest(), field.value]).toEqual([source, '']);
+  await act(async () => { editorOf(view.host).commands.redo(); });
+  expect(field.value).toBe('Esquema de tablas');
+  // An emptied field takes the setting away, and the diagram is written as it was.
+  await type(field, '');
+  expect(view.latest()).toBe(source);
+  expect(view.changes.every(text => text.includes('png=media/1 width=640'))).toBe(true);
+  await view.unmount();
+});
+test('writes a description where the setting stands, and curly quotes for straight ones', async () => {
+  drawio = fakeDrawio();
+  const view = await open(page(xml('Idea'), 'drawio png=media/1 alt="Old" width=640')), field = described(view.host);
+  expect(field.value).toBe('Old');
+  // A setting ends at a straight quote, and it is one line.
+  await type(field, 'The "Save" button', 5);
+  expect([field.value, field.selectionStart, view.latest()]).toEqual(['The “Save” button', 5, page(xml('Idea'), 'drawio png=media/1 alt="The “Save” button" width=640')]);
+  await type(field, 'Tabla "users"\ny su clave "id"');
+  expect([field.value, view.latest()]).toEqual(['Tabla “users” y su clave “id”', page(xml('Idea'), 'drawio png=media/1 alt="Tabla “users” y su clave “id”" width=640')]);
+  expect(['"a"', 'a "b" c', '("a")', '5" wide', '"', 'a\r\n  b', '¿"Qué"?'].map(withCurlyQuotes)).toEqual(['“a”', 'a “b” c', '(“a”)', '5” wide', '“', 'a b', '¿“Qué”?']);
+  // Characters that a first line cannot hold as they are come back as they were typed.
+  for (const description of ['usa `SELECT *`', 'AT&amp;T y R&D', 'a\\b \\* c', 'x=1 {y} <z> [w]', 'png=media/9']) {
+    await type(field, description);
+    expect(parse(view.latest()).doc.content![1].attrs, description).toEqual({ value: xml('Idea'), meta: `png=media/1 alt=${/\s/.test(description) ? `"${description}"` : description} width=640` });
+  }
+  await view.unmount();
+});
+test('a double-click in the description does not open draw.io, and Enter goes on below the diagram', async () => {
+  drawio = fakeDrawio();
+  const view = await open(page(xml('Idea'))), field = described(view.host), editor = editorOf(view.host);
+  await act(async () => { field.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+  await wait();
+  expect(document.querySelector('dialog')).toBeNull();
+  field.focus();
+  await type(field, 'Una idea');
+  const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  await act(async () => { field.dispatchEvent(enter); });
+  // The text below the diagram is not empty, so a line is opened above it.
+  expect([enter.defaultPrevented, document.activeElement === editor.view.dom, editor.state.selection.$from.index(0), editor.state.doc.childCount]).toEqual([true, true, 2, 4]);
+  await act(async () => editor.view.dispatch(editor.state.tr.insertText('Below.')));
+  expect(view.latest()).toBe(page(xml('Idea'), 'drawio alt="Una idea"').replace('After.', 'Below.\n\nAfter.'));
+  // Opening the drawing still takes a double-click on the diagram itself.
+  await editDiagram(view.host);
+  await wait();
+  expect(document.querySelector('dialog')).toBeTruthy();
+  await finish();
+  await view.unmount();
+});
 test('keeps a change that arrives just after pressing Done', async () => {
   drawio = fakeDrawio();
   const view = await open(page(xml('Idea')));
@@ -206,6 +276,9 @@ test('closing draw.io waits for the pictures that are being drawn', async () => 
 test('without draw.io, a diagram is kept as source and nothing is loaded', async () => {
   const view = await open(page(xml('Idea')), { drawio: undefined });
   expect(view.host.textContent).toContain('draw.io diagram');
+  // Its description is a setting of the page, so that can still be written.
+  await type(described(view.host), 'Una idea');
+  expect(view.latest()).toBe(page(xml('Idea'), 'drawio alt="Una idea"'));
   expect(view.host.querySelector('button[aria-label="Edit diagram"]')).toBeNull();
   expect(document.querySelector('iframe')).toBeNull();
   await click(view.host.querySelector('[aria-label="Insert block"]'));

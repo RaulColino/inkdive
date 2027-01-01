@@ -153,6 +153,10 @@ export interface EditorLabels {
   drawingDiagram: string;
   /** Shown when the `drawio` option is off. */
   drawioDiagram: string;
+  /** Name of the field below a diagram, for screen readers. */
+  diagramDescription: string;
+  /** Stands in that field while it is empty. A diagram can do without a description. */
+  diagramDescriptionHint: string;
   editDiagram: string;
   editDiagramHint: string;
   done: string;
@@ -276,6 +280,8 @@ export const defaultLabels: EditorLabels = {
   emptyDiagram: 'Empty diagram',
   drawingDiagram: 'Drawing the diagram…',
   drawioDiagram: 'draw.io diagram',
+  diagramDescription: 'Description of the diagram',
+  diagramDescriptionHint: 'Describe this diagram for people who cannot see it. Optional.',
   editDiagram: 'Edit diagram',
   editDiagramHint: 'Changes appear on the page as you draw.',
   done: 'Done',
@@ -398,6 +404,8 @@ export const labelsEs: EditorLabels = {
   emptyDiagram: 'Diagrama vacío',
   drawingDiagram: 'Dibujando el diagrama…',
   drawioDiagram: 'Diagrama de draw.io',
+  diagramDescription: 'Descripción del diagrama',
+  diagramDescriptionHint: 'Describe este diagrama para quienes no pueden verlo. Opcional.',
   editDiagram: 'Editar diagrama',
   editDiagramHint: 'Los cambios aparecen en la página mientras dibujas.',
   done: 'Listo',

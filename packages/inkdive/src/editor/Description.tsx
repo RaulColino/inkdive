@@ -85,14 +85,20 @@ export function Description({ editor, getPos, value, onChange, name, hint, neede
   useEffect(() => { editor.on('update', redraw); return () => { editor.off('update', redraw); }; }, [editor]);
   if (!editor.isEditable) return value ? <Caption className="ink-description">{value}</Caption> : null;
 
-  const write = (typed: string) => {
+  /** `field` is given by the keyboard: it has what was typed, and the caret. */
+  const write = (typed: string, field?: HTMLTextAreaElement) => {
     const next = clean(typed);
     // A word that is being composed stays as the keyboard wrote it. Changing it would end the word.
     setText(composing.current ? typed : next);
+    if (field && next !== typed && !composing.current) {
+      // The caret goes to the end of a text that is changed under it, as when a line break becomes a space. This puts it back.
+      const caret = clean(typed.slice(0, field.selectionStart)).length;
+      queueMicrotask(() => { if (field.value === next) field.setSelectionRange(caret, caret); });
+    }
     if (next !== written.current) { written.current = next; onChange(next); }
   };
   const keys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    const field = event.currentTarget, key = event.key.toLowerCase();
+    const key = event.key.toLowerCase();
     if (key === 'enter') {
       if (isComposing(event)) return;
       event.preventDefault();
@@ -102,7 +108,7 @@ export function Description({ editor, getPos, value, onChange, name, hint, neede
       event.preventDefault();
       if (key === 'y' || event.shiftKey) editor.commands.redo(); else editor.commands.undo();
       // Undo can take the image away, and this field with it.
-      if (!field.isConnected) editor.view.focus();
+      if (!event.currentTarget.isConnected) editor.view.focus();
     }
   };
   // Not when the whole window loses the keyboard: someone who looks at another window comes back to go on typing, after the space.
@@ -113,7 +119,7 @@ export function Description({ editor, getPos, value, onChange, name, hint, neede
     {/* The text is drawn a second time, out of sight, so the field is as high as its text. */}
     <span className="ink-description-field" data-text={text}>
       <textarea rows={1} value={text} aria-label={name} aria-describedby={empty ? hintId : undefined}
-        onChange={event => write(event.target.value)}
+        onChange={event => write(event.target.value, event.target)}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={event => { composing.current = false; write(event.currentTarget.value); }}
         onKeyDown={keys}

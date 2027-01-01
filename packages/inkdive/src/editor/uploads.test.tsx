@@ -152,7 +152,17 @@ it('gives an image a line of its own, in the nearest block that can hold one', a
     await paste([image(text + '.png')]);
   }
   for (const upload of sent) await settle(() => upload.done('media/' + upload.file.name));
-  expect(source()).toBe(`<Callout title="Title">\n  Body.\n\n  ![](media/Body..png)\n</Callout>\n\n![](media/Title.png)\n\n- Item\n\n  ![](media/Item.png)\n\n${fence}js\ncode\n${fence}\n\n![](media/code.png)\n\n| A |\n| - |\n| 1 |\n`);
+  const written = `<Callout title="Title">\n  Body.\n\n  ![](media/Body..png)\n</Callout>\n\n![](media/Title.png)\n\n- Item\n\n  ![](media/Item.png)\n\n${fence}js\ncode\n${fence}\n\n![](media/code.png)\n\n| A |\n| - |\n| 1 |\n`;
+  expect(source()).toBe(written);
+  // A table cell is one line of Markdown, so an image for a cell goes below the table: pasted, dropped, or on an empty cell.
+  await caret(inside('1'));
+  await paste([image('pasted.png')]);
+  await drop([image('dropped.png')], inside('A'));
+  await act(async () => { editor.chain().setTextSelection({ from: inside('1') - 1, to: inside('1') }).deleteSelection().run(); });
+  await paste([image('empty.png')]);
+  expect(lines().slice(-5)).toEqual(['A', '(uploading)', '(uploading)', '(uploading)', '']);
+  for (const upload of sent.slice(4)) await settle(() => upload.done('media/' + upload.file.name));
+  expect(source()).toBe(written.replace('| 1 |\n', '|   |\n\n![](media/pasted.png)\n\n![](media/dropped.png)\n\n![](media/empty.png)\n'));
 });
 it('uploads a dropped image above or below the block under the pointer', async () => {
   const { sent, uploadImage } = storage();

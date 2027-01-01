@@ -148,7 +148,7 @@ People insert an image by its address, which is saved as `![](address)`. To let 
 
 - The image button in the toolbar asks for files instead of an address.
 - Images that are pasted or dropped are uploaded too. A paste is an image when the clipboard holds image files and no formatted text, so cells copied from a spreadsheet stay text.
-- Each image gets a line of its own: the empty line with the caret, or else the line below the block with the caret. A dropped image goes above or below the block under the pointer.
+- Each image gets a line of its own: the empty line with the caret, or else the line below the block with the caret. A dropped image goes above or below the block under the pointer. A table cell has no lines, so an image for a cell goes below the table.
 - A placeholder keeps the place of an image while it uploads, and people can go on typing below it. The placeholder is not part of the MDX, so `onChange` and `onSave` never receive it.
 - Several images can upload at once. They keep their order.
 - If the promise rejects, the placeholder goes away and the editor shows the message of the error.
@@ -159,11 +159,12 @@ The image is saved without a description, as `![](images/42.png)`.
 `onUploadsChange` tells you how many images are still uploading. Wait for zero before you publish a page or take the editor away:
 
 ```tsx
-const uploads = useRef({ pending: 0, done: () => {} });
+const latest = useRef(source), uploads = useRef({ pending: 0, done: () => {} });
 
 <InkdiveEditor
+  defaultValue={source}
   uploadImage={uploadImage}
-  onChange={setSource}
+  onChange={text => { latest.current = text; }}
   onUploadsChange={pending => {
     uploads.current.pending = pending;
     if (!pending) uploads.current.done();
@@ -172,11 +173,11 @@ const uploads = useRef({ pending: 0, done: () => {} });
 
 async function publish() {
   if (uploads.current.pending) await new Promise<void>(done => { uploads.current.done = done; });
-  // The last onChange now has every image.
+  await send(latest.current); // The text with every image
 }
 ```
 
-`onChange` receives the MDX with an image before that image stops counting. `onSave` follows after its usual pause, so publish the text from `onChange`.
+`onChange` receives the MDX with an image before that image stops counting. `onSave` follows after its usual pause, so publish the text from `onChange`. Keep that text in a ref, because a function that waits still has the state from before the wait.
 
 ## Diagrams
 

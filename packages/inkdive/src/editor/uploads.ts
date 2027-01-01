@@ -50,8 +50,10 @@ function imagesIn(data: DataTransfer | null): File[] {
 /** The nearest place at or after `$pos` where a paragraph can stand: an image gets a line of its own. */
 function lineAt($pos: ResolvedPos): number {
   const { doc } = $pos, { paragraph } = doc.type.schema.nodes, first = doc.firstChild;
-  let at = doc.content.size;
-  for (let depth = $pos.depth; depth >= 0; depth--) {
+  let at = doc.content.size, depth = $pos.depth;
+  // A table cell is one line of Markdown, so an image for a place in a table goes below the table.
+  for (let inside = depth; inside > 0; inside--) if ($pos.node(inside).type.name === 'table') depth = inside - 1;
+  for (; depth >= 0; depth--) {
     const own = depth === $pos.depth, index = own ? $pos.index(depth) : $pos.indexAfter(depth);
     if (!$pos.node(depth).canReplaceWith(index, index, paragraph)) continue;
     at = own ? $pos.pos : $pos.after(depth + 1);

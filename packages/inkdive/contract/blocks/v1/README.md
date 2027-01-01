@@ -5,9 +5,9 @@ native readers. It belongs to Inkdive and describes the editor's supported
 content, independently of any application's backend, data model, or release.
 The TypeScript converter and Flutter reader will share the fixtures here.
 
-Status: the reusable converter implements this draft baseline and is checked
-against every producer fixture. The Flutter reader is the next implementation
-step; both must conform before the first block-format release.
+Status: the TypeScript converter and [Flutter reader](../../../../inkdive_flutter/README.md)
+implement this draft baseline and are checked against the shared corpus.
+The first block-format release has not been published.
 
 ## The value on the wire
 
@@ -263,10 +263,13 @@ fixture structure and semantics, parse the authoring sources with the real
 engine, and check that image sources and link targets survive unchanged.
 `convert.test.ts` compares the actual converter with every independent golden
 array and covers diagnostics, static attributes, malformed input, immutability,
-and resource limits. These checks do not establish Flutter rendering behavior.
+and resource limits. Flutter tests load the same files for exact model round
+trips, local fallbacks, host-controlled targets, keyboard actions, native
+semantics, and narrow layouts at 200% text. See the Flutter package for the
+standalone example and its platform verification limits.
 
 Both implementations use these files directly. The converter compares the
-complete output array for every producer case. The Flutter reader must verify
+complete output array for every producer case. The Flutter reader verifies
 fallback positions, surviving text, and exact targets
 passed to the host; widget layout and native accessibility get separate tests.
 Do not regenerate expected blocks from the implementation under test just

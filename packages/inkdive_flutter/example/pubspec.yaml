@@ -1,0 +1,17 @@
+name: inkdive_example
+description: A standalone, offline Inkdive reader demonstration.
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+  flutter: '>=3.50.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  inkdive_flutter:
+    path: ../
+flutter:
+  config:
+    enable-web: true
+  assets:
+    - assets/document.json

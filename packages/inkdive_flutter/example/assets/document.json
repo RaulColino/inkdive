@@ -1,0 +1,405 @@
+[
+  {
+    "type": "heading",
+    "level": 2,
+    "text": [
+      {
+        "text": "A field guide"
+      }
+    ]
+  },
+  {
+    "type": "paragraph",
+    "text": [
+      {
+        "text": "Read "
+      },
+      {
+        "text": "carefully",
+        "bold": true
+      },
+      {
+        "text": ", write "
+      },
+      {
+        "text": "clearly",
+        "italic": true
+      },
+      {
+        "text": ", remove "
+      },
+      {
+        "text": "old text",
+        "strike": true
+      },
+      {
+        "text": ", and keep "
+      },
+      {
+        "text": "List<String>",
+        "code": true
+      },
+      {
+        "text": " literal. Open "
+      },
+      {
+        "text": "the guide",
+        "link": {
+          "url": "./guide.mdx"
+        }
+      },
+      {
+        "text": ", "
+      },
+      {
+        "text": "email us",
+        "link": {
+          "url": "mailto:team@example.com"
+        }
+      },
+      {
+        "text": ", or jump to "
+      },
+      {
+        "text": "setup",
+        "link": {
+          "url": "#setup"
+        }
+      },
+      {
+        "text": "."
+      },
+      {
+        "text": "\n"
+      },
+      {
+        "text": "Continue on the next line."
+      }
+    ]
+  },
+  {
+    "type": "list",
+    "ordered": false,
+    "items": [
+      [
+        {
+          "type": "paragraph",
+          "text": [
+            {
+              "text": "First step"
+            }
+          ]
+        }
+      ],
+      [
+        {
+          "type": "paragraph",
+          "text": [
+            {
+              "text": "Second step"
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "ordered": false,
+          "items": [
+            [
+              {
+                "type": "paragraph",
+                "text": [
+                  {
+                    "text": "Nested step"
+                  }
+                ]
+              }
+            ]
+          ]
+        }
+      ]
+    ]
+  },
+  {
+    "type": "list",
+    "ordered": true,
+    "start": 3,
+    "items": [
+      [
+        {
+          "type": "paragraph",
+          "text": [
+            {
+              "text": "Third step"
+            }
+          ]
+        }
+      ],
+      [
+        {
+          "type": "paragraph",
+          "text": [
+            {
+              "text": "Fourth step"
+            }
+          ]
+        }
+      ]
+    ]
+  },
+  {
+    "type": "checklist",
+    "items": [
+      {
+        "checked": true,
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": [
+              {
+                "text": "Read"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "checked": false,
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": [
+              {
+                "text": "Try"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "type": "table",
+    "align": [
+      "left",
+      "center",
+      "right"
+    ],
+    "header": [
+      [
+        {
+          "text": "Item"
+        }
+      ],
+      [
+        {
+          "text": "Meaning"
+        }
+      ],
+      [
+        {
+          "text": "Count"
+        }
+      ]
+    ],
+    "rows": [
+      [
+        [
+          {
+            "text": "One"
+          }
+        ],
+        [
+          {
+            "text": "First",
+            "bold": true
+          }
+        ],
+        [
+          {
+            "text": "2"
+          }
+        ]
+      ]
+    ]
+  },
+  {
+    "type": "code",
+    "language": "ts",
+    "text": "const label = \"<safe>\";"
+  },
+  {
+    "type": "quote",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "text": [
+          {
+            "text": "Keep the source readable."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "type": "divider"
+  },
+  {
+    "type": "image",
+    "src": "./assets/map.webp",
+    "alt": "Two paths meeting"
+  },
+  {
+    "type": "diagram",
+    "src": "./assets/process.png",
+    "alt": "A simple process"
+  },
+  {
+    "type": "callout",
+    "kind": "warn",
+    "title": "Check this",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "text": [
+          {
+            "text": "Keep "
+          },
+          {
+            "text": "one source",
+            "bold": true
+          },
+          {
+            "text": "."
+          }
+        ]
+      },
+      {
+        "type": "list",
+        "ordered": false,
+        "items": [
+          [
+            {
+              "type": "paragraph",
+              "text": [
+                {
+                  "text": "Check the result"
+                }
+              ]
+            }
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "type": "callout",
+    "kind": "info",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "text": [
+          {
+            "text": "A quiet note."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "type": "cards",
+    "cards": [
+      {
+        "title": "Guide",
+        "link": {
+          "url": "./guide.mdx"
+        },
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": [
+              {
+                "text": "Read the guide."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Reference",
+        "link": {
+          "url": "./reference.pdf"
+        },
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": [
+              {
+                "text": "Download a copy."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Note",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": [
+              {
+                "text": "Just text."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "type": "tabs",
+    "tabs": [
+      {
+        "label": "Read",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": [
+              {
+                "text": "Read the explanation."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "Try",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": [
+              {
+                "text": "Try this example."
+              }
+            ]
+          },
+          {
+            "type": "code",
+            "language": "ts",
+            "text": "console.log(\"hello\");"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "type": "paragraph",
+    "text": [
+      {
+        "text": "Download the reference",
+        "link": {
+          "url": "./reference.pdf"
+        }
+      }
+    ]
+  }
+]

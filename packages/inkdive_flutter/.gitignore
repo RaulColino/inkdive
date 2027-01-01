@@ -1,0 +1,7 @@
+.dart_tool/
+build/
+coverage/
+.pub/
+pubspec.lock
+!example/pubspec.lock
+.flutter-plugins-dependencies

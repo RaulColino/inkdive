@@ -7,7 +7,7 @@ The [2026-12-31 verification report](verification-report.md) records the current
 `npm test` covers:
 
 - the version 1 block contract: public producer types, shared MDX/JSON fixtures, all block kinds, semantic constraints, unsupported source, and fixture cases for newer or malformed reader input
-- portable conversion: all shared MDX/output pairs, aggregated nested diagnostics without partial output, static attributes without execution, malformed input, source and link preservation, input immutability, cycles, and resource limits (Flutter rendering remains a separate implementation step)
+- portable conversion: all shared MDX/output pairs, aggregated nested diagnostics without partial output, static attributes without execution, malformed input, source and link preservation, input immutability, cycles, and resource limits
 - the MDX engine: untouched source, single-block edits, file style, escaping, components, and list and divider edge cases
 - compilation of the samples with the standard MDX compiler
 - undo and caret behavior when a page is reloaded from disk or repaired in source view
@@ -24,11 +24,23 @@ The [2026-12-31 verification report](verification-report.md) records the current
 
 The release workflow also checks the finished DMG: its signature, both processor architectures, the bundled samples and draw.io, and the license notices.
 
+## Flutter reader
+
+In `packages/inkdive_flutter`, `flutter analyze` and `flutter test` check the
+Dart decoder, native widgets, and standalone example. The suite reads the
+same original JSON fixtures as the TypeScript converter: exact known-content
+round trips, unknown and malformed blocks, nested fallback positions,
+immutable models, cycles, and resource limits. Widget checks cover all block
+kinds, host-controlled images and link targets, pointer and keyboard actions,
+semantics, tab selection, and a 360×480 viewport at 200% text. The standalone
+example has a web release build, and CI pins Flutter 3.50.4 for these checks.
+
 ## Not covered
 
 - The native folder picker was checked in the packaged app. Pointer dragging passed in Chromium; native block/file-tree dragging still needs a manual packaged-app check because pointer automation failed in the current environment.
 - Image uploads and `drawDiagram` have not run in a real browser. The tests stand in for the clipboard, the place under the pointer, the file chooser, and draw.io, so the white background that draw.io is asked for has not been seen in a picture.
-- Windows and Linux builds are not configured.
+- Windows and Linux builds of the Tauri app are not configured.
+- Flutter checks use headless native widget tests and a web release build. Full iOS/Android app runs, manual screen-reader audits, and every platform/font combination have not been verified.
 
 ## One-time diagram check
 

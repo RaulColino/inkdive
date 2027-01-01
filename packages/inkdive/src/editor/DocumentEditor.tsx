@@ -22,6 +22,7 @@ import { SelectionPopover, useSelecting } from './SelectionPopover';
 import { defaultLabels } from '../labels';
 import type { EditorLabels } from '../labels';
 import { withAttribute } from '../engine/attributes';
+import { diagramNodes, diagramOf, outdatedPngs } from '../engine/diagrams';
 import { sourceBlocks } from '../engine/extensions';
 import type { Engine, Snapshot } from '../engine';
 import '@tiptap/starter-kit';
@@ -183,6 +184,8 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
   const initial=useMemo(()=>{try{return mdxFile?parse(document.source):null;}catch{return null;}},[]);
   const snapshot=useRef<Snapshot | undefined>(initial?.snapshot);
   const loaded=useRef(!!initial),emitted=useRef(document.source),onChangeRef=useRef(onChange);onChangeRef.current=onChange;
+  // The text as it was last typed in source view, until this view has read it.
+  const typed=useRef<string|undefined>(undefined),editSource=(text:string)=>{typed.current=text;onChange(text);};
   const labelsRef=useRef(labels);labelsRef.current=labels;
   const [,refresh]=useReducer(v=>v+1,0);
   const [error,setError]=useState(initial||!mdxFile?'':labels.sourceOnly);
@@ -235,7 +238,15 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
     // `loaded` turns true once any version of this page has parsed. Without it, a page that was broken
     // when opened would reload after every keystroke and lose the caret.
     if(document.source===emitted.current&&loaded.current){setError('');return;}
-    try {const parsed=parse(document.source);snapshot.current=parsed.snapshot;emitted.current=document.source;replaceDocument(editor,parsed.doc);loaded.current=true;setError('');}
+    try {
+      let source=document.source,parsed=parse(source);
+      // A drawing that someone changed by hand in source view is not the one in the picture that its first line names.
+      // Text from elsewhere is left as it is: a file that changed on disk may have a new picture at the same path.
+      const outdated=source===typed.current?outdatedPngs(diagramNodes(editor.getJSON()).map(diagramOf),diagramNodes(parsed.doc).map(diagramOf)):[];
+      if(outdated.length){source=outdated.reduce((text,index)=>engine.withDiagramPng(text,index,undefined),source);parsed=parse(source);}
+      snapshot.current=parsed.snapshot;emitted.current=source;typed.current=undefined;replaceDocument(editor,parsed.doc);loaded.current=true;setError('');
+      if(source!==document.source)onChangeRef.current(source);
+    }
     catch(ex){setError(syntaxError(ex));}
   },[document.source,document.mode,editor]);
   useEffect(()=>{if(!active)setMenu(null);},[active]);
@@ -276,7 +287,7 @@ export function DocumentEditor({document,engine,onChange,onMode,active,handleVis
     </div>
     <div className="ink-source-editor" hidden={document.mode!=='source'}>
       <div className="ink-source-caption"><FileCode2 size={14}/>{document.path}<span>{labels.mdxSource}</span>{embedded&&mdxFile&&<button type="button" className="ink-visual-button" onClick={()=>onMode('visual')}>{labels.visualEditing}</button>}</div>
-      <textarea aria-label={labels.mdxSource} value={document.source} spellCheck={false} onChange={e=>{onChange(e.target.value);if(!mdxFile)return;try{parse(e.target.value);setError('');}catch(ex){setError(syntaxError(ex));}}} onKeyDown={e=>{if(e.key==='Tab'){e.preventDefault();const el=e.currentTarget,at=el.selectionStart;const next=el.value.slice(0,at)+'  '+el.value.slice(el.selectionEnd);onChange(next);requestAnimationFrame(()=>{el.selectionStart=el.selectionEnd=at+2;});}}}/>
+      <textarea aria-label={labels.mdxSource} value={document.source} spellCheck={false} onChange={e=>{editSource(e.target.value);if(!mdxFile)return;try{parse(e.target.value);setError('');}catch(ex){setError(syntaxError(ex));}}} onKeyDown={e=>{if(e.key==='Tab'){e.preventDefault();const el=e.currentTarget,at=el.selectionStart;const next=el.value.slice(0,at)+'  '+el.value.slice(el.selectionEnd);editSource(next);requestAnimationFrame(()=>{el.selectionStart=el.selectionEnd=at+2;});}}}/>
       {error&&<div className="ink-source-error"><TriangleAlert size={14}/>{error}</div>}
     </div>
     {visual&&<>

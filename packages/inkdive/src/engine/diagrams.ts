@@ -40,3 +40,11 @@ export function diagramOf({ attrs }: JSONContent): Diagram {
   const meta: string | null = attrs?.meta ?? null, png = settingOf(meta, 'png');
   return { xml: String(attrs?.value ?? ''), meta, ...png && { png } };
 }
+/**
+ * The places in `now` of the diagrams whose picture shows another drawing: `before` had a diagram with that `png`, and
+ * its drawing was not this one. A `png` that `before` did not have stays: it came along with its drawing.
+ */
+export function outdatedPngs(before: Diagram[], now: Diagram[]): number[] {
+  const had = (png: string, xml?: string) => before.some(diagram => diagram.png === png && (xml === undefined || diagram.xml === xml));
+  return now.flatMap(({ xml, png }, index) => png && had(png) && !had(png, xml) ? [index] : []);
+}

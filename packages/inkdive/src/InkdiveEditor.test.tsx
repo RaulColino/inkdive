@@ -2,6 +2,7 @@
 import { act, useState } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
+import { withDiagramPng } from './engine';
 import { InkdiveEditor } from './index';
 import type { InkdiveEditorProps } from './index';
 import { button, click, editorOf, render, typeAt, wait } from './test/dom';
@@ -30,6 +31,17 @@ it('works as a controlled field without moving the caret', async () => {
   expect(current).toBe('OneXYZ two.\n');
   await act(async () => set('Replaced.\n')); await wait();
   expect(editorOf(host).getText()).toContain('Replaced.');
+});
+it('takes the picture of a diagram back as a new value, and keeps it in later edits', async () => {
+  const fence = '`'.repeat(3);
+  let set: (value: string) => void = () => {}, current = '';
+  function Field() { const [value, setValue] = useState(`Text.\n\n${fence}drawio width=5\n<mxfile/>\n${fence}\n`); set = setValue; current = value; return <InkdiveEditor value={value} onChange={setValue}/>; }
+  ({ host, unmount } = await render(<Field/>));
+  await typeAt(editorOf(host), 5, '!');
+  await act(async () => set(withDiagramPng(current, 0, 'media/1'))); await wait();
+  expect(editorOf(host).state.selection.from).toBe(6);
+  await typeAt(editorOf(host), 1, 'More ');
+  expect(current).toBe(`More Text!.\n\n${fence}drawio png=media/1 width=5\n<mxfile/>\n${fence}\n`);
 });
 it('saves after a pause and with the keyboard, and shows errors', async () => {
   const saved: string[] = []; let fail = false;

@@ -13,6 +13,8 @@ The [2026-12-31 verification report](verification-report.md) records the current
 - reference repair, site links, `public/` files, and metadata ordering
 - block selection, dragging, and handle preferences
 - diagrams: exact text, editing, undo, unreadable drawings, and messages from other windows, with a stand-in for draw.io
+- pictures of diagrams: finding the diagrams of a page, writing and removing `png=…` without changing other blocks, forgetting it when a drawing changes, and drawing a PNG, with the same stand-in
+- image uploads: placeholders, pasting, dropping, and choosing files, several images at once, failed uploads, and pages that change meanwhile, with stand-ins for the clipboard, the pointer, and the file chooser
 - the website component: server rendering, controlled use, saving, errors, custom components, and forms
 - the dev server plugin on a real server: conflicts, paths outside the content folder, links, and requests from other sites
 
@@ -23,6 +25,7 @@ The release workflow also checks the finished DMG: its signature, both processor
 ## Not covered
 
 - The native folder picker was checked in the packaged app. Pointer dragging passed in Chromium; native block/file-tree dragging still needs a manual packaged-app check because pointer automation failed in the current environment.
+- Image uploads and `drawDiagram` have not run in a real browser. The tests stand in for the clipboard, the place under the pointer, the file chooser, and draw.io, so the white background that draw.io is asked for has not been seen in a picture.
 - Windows and Linux builds are not configured.
 
 ## One-time diagram check

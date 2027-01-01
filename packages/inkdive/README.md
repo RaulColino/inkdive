@@ -130,7 +130,9 @@ Other attributes are kept as they are.
 
 ## Images
 
-People insert an image by its address, which is saved as `![](address)`. To let them add image files too, say how your site stores one:
+To insert an image, people give its address and a description, which are saved as `![description](address)`. Screen readers read the description to people who cannot see the image. It is optional.
+
+To let people add image files too, say how your site stores one:
 
 ```tsx
 <InkdiveEditor
@@ -249,6 +251,32 @@ async function withPictures(latest: () => string) {
 
 The editor does not notice text that you change yourself. Pass the result of `withPictures` back as `value` right away, or the next edit is saved without the pictures. A new `value` replaces the page and starts a new undo history, so do this when no image is uploading.
 
+## Another language
+
+The editor is in English, and Spanish is included:
+
+```tsx
+// src/components/Editor.tsx
+import { InkdiveEditor, labelsEs } from 'inkdive';
+import 'inkdive/styles.css';
+
+export default function Editor({ path }: { path: string }) {
+  return <InkdiveEditor sync={{ path }} labels={labelsEs} drawio="https://embed.diagrams.net/?lang=es" />;
+}
+```
+
+In Astro, set `labels` in this component and not in the `.astro` file, because some of the texts are functions. draw.io has its own texts, so its language is part of its address.
+
+Texts that you leave out are in English, so you can also change only a few:
+
+```tsx
+<InkdiveEditor labels={{ saved: 'Published', imageNotFound: path => `There is no image at ${path}.` }} />
+```
+
+To add a language, translate `defaultLabels` into an object with the type `EditorLabels`. TypeScript then tells you if a text is missing.
+
+The names of components, and the text they start with, come from their descriptions. To translate that text in a built-in component, describe it again in `components` with your own `template`. Messages from the MDX parser and the dev server are in English.
+
 ## Props
 
 | Prop | |
@@ -266,6 +294,7 @@ The editor does not notice text that you change yourself. Pass the result of `wi
 | `drawio` | Shows and edits diagrams. `true`, or the address of your own copy of draw.io |
 | `theme` | `auto`, `light`, or `dark`. `auto` follows the system, not your site’s own switch |
 | `handles` | `{ hover, options, focused }`: where the handle for moving blocks appears |
+| `labels` | Texts of the editor, such as `labelsEs` for Spanish. Those you leave out are in English |
 | `className`, `style` | For the outer element |
 
 ## Styles

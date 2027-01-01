@@ -8,7 +8,7 @@ import type { Theme } from '../editor/layer';
 import { ViewContext } from '../editor/view-context';
 import { withSetting } from '../engine/diagrams';
 import { DiagramEditor } from './DiagramEditor';
-import { drawPreview } from './preview';
+import { DrawingError, drawPreview } from './preview';
 import type { Picture } from './preview';
 import { describe, widthOf } from './xml';
 
@@ -28,18 +28,19 @@ function useDark(theme: Theme) {
 }
 
 export function DiagramBlock({ node, selected, updateAttributes }: NodeViewProps) {
-  const { drawio, source, theme } = useContext(ViewContext), dark = useDark(theme);
+  const { drawio, source, theme, labels } = useContext(ViewContext), dark = useDark(theme);
   const value = String(node.attrs.value), empty = !value.trim();
   const [editing, setEditing] = useState(() => !!drawio && inserted.has(node));
-  const [picture, setPicture] = useState<Picture>(), [error, setError] = useState('');
-  const alt = useMemo(() => describe(value), [value]);
+  const [picture, setPicture] = useState<Picture>(), [problem, setProblem] = useState<Error>();
+  const error = problem instanceof DrawingError ? labels[problem.reason] : problem?.message;
+  const alt = useMemo(() => describe(value, labels), [value, labels]);
   useEffect(() => { inserted.delete(node); }, []);
   useEffect(() => {
     // While draw.io is open on top, the picture can wait.
     if (!drawio || empty || editing) return;
     let active = true;
-    setError('');
-    drawPreview(drawio, value, dark).then(result => { if (active) setPicture(result); }, problem => { if (active) { setPicture(undefined); setError(problem.message); } });
+    setProblem(undefined);
+    drawPreview(drawio, value, dark).then(result => { if (active) setPicture(result); }, problem => { if (active) { setPicture(undefined); setProblem(problem); } });
     return () => { active = false; };
   }, [drawio, value, dark, editing, empty]);
 
@@ -48,8 +49,8 @@ export function DiagramBlock({ node, selected, updateAttributes }: NodeViewProps
       ? <img src={picture.src} alt={alt} width={widthOf(node.attrs.meta) || Math.ceil(picture.width)} draggable={false}/>
       : <div className="ink-diagram-empty">
         {error ? <TriangleAlert size={16}/> : <Workflow size={16}/>}
-        <span role={error ? 'alert' : undefined}>{error || (empty ? 'Empty diagram' : drawio ? 'Drawing the diagram…' : 'draw.io diagram')}</span>
-        <button type="button" className="ink-diagram-source" onClick={source}><FileCode2 size={13}/>Edit source</button>
+        <span role={error ? 'alert' : undefined}>{error || (empty ? labels.emptyDiagram : drawio ? labels.drawingDiagram : labels.drawioDiagram)}</span>
+        <button type="button" className="ink-diagram-source" onClick={source}><FileCode2 size={13}/>{labels.editSource}</button>
       </div>}
     {/* A picture that was made of the drawing, named as `png=…` on its first line, no longer shows it. */}
     {editing && drawio && <DiagramEditor address={drawio} dark={dark} theme={theme} value={value} onChange={next => updateAttributes({ value: next, meta: withSetting(node.attrs.meta, 'png', undefined) })} onClose={() => setEditing(false)}/>}

@@ -1,3 +1,4 @@
+import { defaultLabels } from '../labels';
 import { DRAWIO_SITE, frameAddress, listen, send, SANDBOX } from './protocol';
 
 export interface Picture { src: string; width: number }
@@ -5,6 +6,11 @@ type Format = 'svg' | 'png';
 /** A PNG is see-through where the diagram has no color of its own, unless it gets a `background`. */
 interface Drawing { xml: string; dark: boolean; format: Format; background?: string }
 interface Job extends Drawing { done: (picture: Picture) => void; fail: (error: Error) => void }
+
+/** Why there is no picture. `reason` is the label that says so in the editor, and the message is for document exports. */
+export class DrawingError extends Error {
+  constructor(readonly reason: 'drawioNotStarted' | 'drawioNotAnswering' | 'drawioUnreadable') { super(defaultLabels[reason]); }
+}
 
 const START = 30_000, DRAW = 15_000, IDLE = 60_000;
 /** Formulas are typeset shortly after a diagram opens. Compressed diagrams do not show whether they have any. */
@@ -54,7 +60,7 @@ class Previews {
     element.style.cssText = 'position:fixed;left:-3000px;top:0;width:1200px;height:900px;border:0;visibility:hidden';
     let started = () => {}, failed = (_error: Error) => {};
     const ready = new Promise<void>((done, fail) => { started = done; failed = fail; });
-    const timer = setTimeout(() => failed(new Error('draw.io did not start.')), START);
+    const timer = setTimeout(() => failed(new DrawingError('drawioNotStarted')), START);
     const stop = listen(element, ({ event = '', message, data }) => {
       // Someone may be typing, so draw.io must not take the keyboard.
       if (event === 'configure') send(element, { action: 'configure', config: { noAutoFocus: true } });
@@ -80,14 +86,14 @@ class Previews {
     send(frame.element, { action: 'load', xml });
     if (needsTime(xml)) await new Promise(done => setTimeout(done, 400));
     const data = await new Promise<string>((done, fail) => {
-      const timer = setTimeout(() => fail(new Error('draw.io did not answer.')), DRAW);
+      const timer = setTimeout(() => fail(new DrawingError('drawioNotAnswering')), DRAW);
       frame.receive = (event, answered, result) => { if (event === 'export' && answered === id) { clearTimeout(timer); done(result || ''); } };
       send(frame.element, { action: 'export', format, theme: dark ? 'dark' : 'light', scale: format === 'png' ? 2 : 1, background, id });
     });
     const bytes = atob(data.split(',')[1] || '');
     const width = format === 'svg' ? Number(bytes.match(/^[^>]*\bwidth="([\d.]+)px"/)?.[1])
       : data.startsWith('data:image/png;base64,') && bytes.length >= 24 ? new DataView(Uint8Array.from(bytes.slice(16, 20), c => c.charCodeAt(0)).buffer).getUint32(0) / 2 : 0;
-    if (!(width > 1)) throw new Error('draw.io cannot read this diagram.');
+    if (!(width > 1)) throw new DrawingError('drawioUnreadable');
     return { src: data, width };
   }
 

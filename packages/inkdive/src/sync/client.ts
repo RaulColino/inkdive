@@ -8,11 +8,10 @@ export interface SyncOptions {
   /** Address of the plugin. Default: `/__inkdive`. */
   url?: string;
 }
-const unavailable = 'File sync is not answering. It needs the Inkdive plugin and only works with the dev server. On a published site, use onSave.';
-async function answer(request: Promise<Response>): Promise<{ status: number; content?: string | null; error?: string }> {
+async function answer(request: Promise<Response>, unavailable: () => string): Promise<{ status: number; content?: string | null; error?: string }> {
   let response: Response;
-  try { response = await request; } catch { throw new Error(unavailable); }
-  if (!response.headers.get('content-type')?.includes('application/json')) throw new Error(unavailable);
+  try { response = await request; } catch { throw new Error(unavailable()); }
+  if (!response.headers.get('content-type')?.includes('application/json')) throw new Error(unavailable());
   return { status: response.status, ...await response.json() };
 }
 /**
@@ -41,20 +40,21 @@ function listen(url: string, listener: (path: string) => void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); if (!listeners.size) { source.close(); streams.delete(url); } };
 }
-export function fileStore({ path, url = DEFAULT_URL }: SyncOptions): Store {
+/** `unavailable` explains, in the editor's language, that nothing answers. */
+export function fileStore({ path, url = DEFAULT_URL }: SyncOptions, unavailable: () => string): Store {
   const headers = { [HEADER]: '1', 'content-type': 'application/json' };
   return {
     async read() {
-      const { status, content, error } = await answer(fetch(url + '/file?path=' + encodeURIComponent(path), { headers }));
+      const { status, content, error } = await answer(fetch(url + '/file?path=' + encodeURIComponent(path), { headers }), unavailable);
       if (status === 404) return null;
-      if (status !== 200) throw new Error(error || unavailable);
+      if (status !== 200) throw new Error(error || unavailable());
       return content ?? '';
     },
     async write(source, expected) {
       lastChange = Date.now();
-      const { status, content, error } = await answer(fetch(url + '/file', { method: 'PUT', headers, body: JSON.stringify({ path, content: source, expected }), keepalive: source.length < 20_000 }));
+      const { status, content, error } = await answer(fetch(url + '/file', { method: 'PUT', headers, body: JSON.stringify({ path, content: source, expected }), keepalive: source.length < 20_000 }), unavailable);
       if (status === 409) throw new ConflictError(content ?? null);
-      if (status !== 200) throw new Error(error || unavailable);
+      if (status !== 200) throw new Error(error || unavailable());
     },
     watch(changed) {
       skipReloads(url);

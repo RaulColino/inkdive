@@ -22,3 +22,5 @@ jobs:
       - run: npm run build:package
       - run: cargo test --lib --locked
         working-directory: src-tauri
+      - run: cargo clippy --lib --tests -- -D warnings
+        working-directory: src-tauri

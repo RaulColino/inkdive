@@ -124,7 +124,7 @@ export function Description({ editor, getPos, value, onChange, name, hint, neede
     {empty && needed && <TriangleAlert size={14} aria-hidden="true"/>}
     {/* The text is drawn a second time, out of sight, so the field is as high as its text. */}
     <span className="ink-description-field" data-text={text}>
-      <textarea rows={1} value={text} aria-label={name} aria-describedby={empty ? hintId : undefined}
+      <textarea rows={1} name="description" value={text} aria-label={name} aria-describedby={empty ? hintId : undefined}
         onChange={event => write(event.target.value, event.target)}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={event => { composing.current = false; write(event.currentTarget.value, event.currentTarget); }}

@@ -32,7 +32,7 @@ export function EditorSettings({ settings, onToggle, onClose }: {
         {placements.map(({ key, title, description }) => {
           const lastSelected = settings[key] && enabled === 1;
           return <label className={'setting-choice' + (lastSelected ? ' last-selected' : '')} key={key}>
-            <input type="checkbox" checked={settings[key]} disabled={lastSelected} onChange={() => onToggle(key)} aria-describedby="handle-settings-hint"/>
+            <input id={'handle-setting-' + key} name={'handle-' + key} type="checkbox" checked={settings[key]} disabled={lastSelected} onChange={() => onToggle(key)} aria-describedby="handle-settings-hint"/>
             <span><strong>{title}</strong><small>{description}</small></span>
           </label>;
         })}

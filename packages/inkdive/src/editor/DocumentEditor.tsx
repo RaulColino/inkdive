@@ -63,7 +63,7 @@ function CodeBlock(props:NodeViewProps) {
   const languages=['','typescript','javascript','tsx','jsx','json','bash','python','rust','css','html','sql','text'],language=props.node.attrs.language||'';
   return <NodeViewWrapper className="ink-code-block">
     <div className="ink-code-header" contentEditable={false}>
-      <select aria-label={labels.codeLanguage} value={language} onChange={e=>props.updateAttributes({language:e.target.value})}>
+      <select name="language" aria-label={labels.codeLanguage} value={language} onChange={e=>props.updateAttributes({language:e.target.value})}>
         {(languages.includes(language)?languages:[...languages,language]).map(l=><option key={l} value={l}>{l || labels.plainText}</option>)}
       </select>
       <button type="button" className="ink-icon-button" title={copied?labels.copied:labels.copyCode} aria-label={labels.copyCode} onClick={async()=>{try{await navigator.clipboard.writeText(props.node.textContent);setCopied(true);setTimeout(()=>setCopied(false),1500);}catch{setCopied(false);}}}>{copied?<Check size={13}/>:<Copy size={13}/>}</button>
@@ -100,7 +100,7 @@ function ComponentBlock(props:NodeViewProps) {
     {name==='Callout' && <button type="button" className={'ink-callout-icon ink-'+type} title={labels.changeCalloutType} aria-label={labels.changeCalloutType} contentEditable={false} onClick={()=>{const types=['info','warn','error','success'];setAttr(props,'type',types[(types.indexOf(type)+1)%types.length]);}}>{icons[type] || icons.info}</button>}
     {(name==='Card' || name==='Callout') && <button type="button" contentEditable={false} className="ink-component-settings ink-icon-button" title={labels.componentProperties} aria-label={labels.componentProperties} onClick={()=>setSettings(!settings)}><Ellipsis size={15}/></button>}
     {settings && <div contentEditable={false} className="ink-component-props">
-      <label>{name==='Card'?labels.linkDestination:labels.calloutType}<input value={typeof label==='string' && name==='Card'?label:String(type)} onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}} onChange={e=>setAttr(props,name==='Card'?'href':'type',e.target.value)}/></label>
+      <label>{name==='Card'?labels.linkDestination:labels.calloutType}<input name={name==='Card'?'href':'type'} value={typeof label==='string' && name==='Card'?label:String(type)} onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}} onChange={e=>setAttr(props,name==='Card'?'href':'type',e.target.value)}/></label>
       <button type="button" onClick={()=>setSettings(false)} className="ink-icon-button" aria-label={labels.closeProperties}><X size={13}/></button>
     </div>}
     {name==='Tabs' && <div className="ink-tab-labels" contentEditable={false}>{tabNames.map((text,i)=><button type="button" className={activeTab===i?'ink-active':''} key={i} onClick={()=>setActiveTab(i)}>{text}</button>)}</div>}
@@ -345,7 +345,7 @@ export function DocumentEditor({ document, engine, onChange, onMode, active, han
     </div>
     <div className="ink-source-editor" hidden={document.mode!=='source'}>
       <div className="ink-source-caption"><FileCode2 size={14}/>{document.path}<span>{labels.mdxSource}</span>{embedded&&mdxFile&&<button type="button" className="ink-visual-button" onClick={()=>onMode('visual')}>{labels.visualEditing}</button>}</div>
-      <textarea aria-label={labels.mdxSource} value={document.source} spellCheck={false} onChange={e=>{editSource(e.target.value);if(!mdxFile)return;try{parse(e.target.value);setError('');}catch(ex){setError(syntaxError(ex));}}} onKeyDown={e=>{if(e.key==='Tab'){e.preventDefault();const el=e.currentTarget,at=el.selectionStart;const next=el.value.slice(0,at)+'  '+el.value.slice(el.selectionEnd);editSource(next);requestAnimationFrame(()=>{el.selectionStart=el.selectionEnd=at+2;});}}}/>
+      <textarea name="source" aria-label={labels.mdxSource} value={document.source} spellCheck={false} onChange={e=>{editSource(e.target.value);if(!mdxFile)return;try{parse(e.target.value);setError('');}catch(ex){setError(syntaxError(ex));}}} onKeyDown={e=>{if(e.key==='Tab'){e.preventDefault();const el=e.currentTarget,at=el.selectionStart;const next=el.value.slice(0,at)+'  '+el.value.slice(el.selectionEnd);editSource(next);requestAnimationFrame(()=>{el.selectionStart=el.selectionEnd=at+2;});}}}/>
       {error&&<div className="ink-source-error"><TriangleAlert size={14}/>{error}</div>}
     </div>
     {visual&&<>
@@ -353,7 +353,7 @@ export function DocumentEditor({ document, engine, onChange, onMode, active, han
       <div className="ink-insert-dock" role="toolbar" aria-label={labels.insertTools}>
         {button(labels.insertTable,<Table2 size={17}/>,()=>run(actions.find(a=>a.id==='table')!))}
         {button(labels.insertImage,<ImagePlus size={17}/>,()=>{if(uploadImage)fileInput.current?.click();else{setUrl('');setAlt('');setLinkMode('image');}})}
-        {uploadImage&&<input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={e=>{sendAtCaret(editor.view,[...e.target.files||[]],uploads);e.target.value='';editor.view.focus();}}/>}
+        {uploadImage&&<input ref={fileInput} name="image" type="file" accept="image/*" multiple hidden onChange={e=>{sendAtCaret(editor.view,[...e.target.files||[]],uploads);e.target.value='';editor.view.focus();}}/>}
         <div className="ink-toolbar-menu-anchor"><button type="button" className={'ink-dock-menu-button'+(menu==='list'?' ink-active':'')} aria-label={labels.list} title={labels.lists} onMouseDown={e=>e.preventDefault()} onClick={()=>setMenu(menu==='list'?null:'list')}><List size={18}/><ChevronDown size={10}/></button>
           {menu==='list'&&<div className="ink-editor-popover ink-bottom-menu" role="menu">{actionList(['bulletedList','numberedList','checklist'])}</div>}</div>
         <i/>
@@ -378,7 +378,7 @@ export function DocumentEditor({ document, engine, onChange, onMode, active, han
         {button(labels.bulletedList,<List size={16}/>,()=>editor.chain().focus().toggleBulletList().run(),editor.isActive('bulletList'))}
         {button(labels.link,<Link2 size={16}/>,()=>{setUrl(editor.getAttributes('link').href || '');setLinkMode('link');},editor.isActive('link'))}
       </div>}
-    {linkMode&&<div className={'ink-editor-popover ink-url-popover'+(linkMode==='image'?' ink-image-popover':'')}><label>{linkMode==='image'?labels.imageAddress:labels.linkDestination}<input autoFocus aria-label={linkMode==='image'?labels.imageUrl:labels.linkUrl} placeholder={linkMode==='image'?labels.imageExample:labels.linkExample} value={url} onChange={e=>setUrl(e.target.value)} onKeyDown={linkKeys}/></label>{linkMode==='image'&&<label>{labels.imageDescription}<input aria-label={labels.imageDescription} aria-describedby={altHint} value={alt} onChange={e=>setAlt(e.target.value)} onKeyDown={linkKeys}/><span id={altHint}>{labels.imageDescriptionHint}</span></label>}<button type="button" className="ink-primary-button" onClick={setLink}>{labels.apply}</button><button type="button" className="ink-icon-button" aria-label={labels.cancel} onClick={()=>setLinkMode(null)}><X size={14}/></button></div>}
+    {linkMode&&<div className={'ink-editor-popover ink-url-popover'+(linkMode==='image'?' ink-image-popover':'')}><label>{linkMode==='image'?labels.imageAddress:labels.linkDestination}<input autoFocus name={linkMode==='image'?'image-url':'link-url'} aria-label={linkMode==='image'?labels.imageUrl:labels.linkUrl} placeholder={linkMode==='image'?labels.imageExample:labels.linkExample} value={url} onChange={e=>setUrl(e.target.value)} onKeyDown={linkKeys}/></label>{linkMode==='image'&&<label>{labels.imageDescription}<input name="image-description" aria-label={labels.imageDescription} aria-describedby={altHint} value={alt} onChange={e=>setAlt(e.target.value)} onKeyDown={linkKeys}/><span id={altHint}>{labels.imageDescriptionHint}</span></label>}<button type="button" className="ink-primary-button" onClick={setLink}>{labels.apply}</button><button type="button" className="ink-icon-button" aria-label={labels.cancel} onClick={()=>setLinkMode(null)}><X size={14}/></button></div>}
       </SelectionPopover>}
       <HoverBlockHandle editor={editor} enabled={handleVisibility.hover} pinned={!!blockMenu} hiddenAt={focusedAnchor?.range.from} onOptions={showBlockOptions} onMoveStart={()=>setBlockMenu(null)}/>
       <FocusedBlockHandle editor={editor} anchor={focusedAnchor} onOptions={showBlockOptions} onMoveStart={()=>setBlockMenu(null)}/>

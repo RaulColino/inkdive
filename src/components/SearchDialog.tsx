@@ -14,7 +14,7 @@ export function SearchDialog({ files, onOpen, onClose }: { files: Entry[]; onOpe
     <div ref={dialog} className="search-dialog" role="dialog" aria-modal="true" aria-label="Search files">
       <div className="search-field">
         <Search size={19}/>
-        <input placeholder="Search your pages…" value={query} onChange={event => setQuery(event.target.value)}
+        <input id="search-pages-query" name="query" placeholder="Search your pages…" value={query} onChange={event => setQuery(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter' && results[0]) onOpen(results[0].path); }}/>
         <kbd>esc</kbd>
         <IconButton label="Close search" onClick={onClose}><X size={18}/></IconButton>

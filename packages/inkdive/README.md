@@ -366,6 +366,23 @@ The editor uses your site’s font. Change any of its variables:
 
 If your theme rules load first, write `.inkdive.inkdive` to win. All variables are at the top of `inkdive/styles.css`.
 
+## Published content for native apps
+
+`inkdive/blocks` turns the engine's document into portable blocks for native apps:
+
+```ts
+import { parse } from 'inkdive/engine';
+import { toBlocks } from 'inkdive/blocks';
+
+const result = toBlocks(parse(source).doc);
+if (result.ok) await publish(result.blocks);
+else showProblems(result.problems);
+```
+
+A failed conversion returns every detected problem, with a code and a JSON Pointer into the parsed document, and no partial body. Syntax errors come from `parse` before conversion. Images retain their sources and links retain their targets; your app supplies image resolution, navigation, and publishing policy. Leading front matter stays outside the body. Unsupported source, computed component properties, and diagrams without a PNG are refused.
+
+The converter runs in Node or a browser without the editor UI. It has depth and size limits; see the [version 1 block contract](contract/blocks/v1/README.md) for options, producer types, supported properties, and the shared fixtures. The [Flutter package](../inkdive_flutter/README.md) decodes these blocks and displays them with native widgets, with host-controlled images and navigation.
+
 ## Without the interface
 
 `inkdive/engine` reads and writes MDX, in the browser or in Node:

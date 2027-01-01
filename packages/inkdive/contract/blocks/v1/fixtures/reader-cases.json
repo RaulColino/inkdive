@@ -1,0 +1,306 @@
+[
+  {
+    "name": "unknown-top-level-block",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "text": [
+          {
+            "text": "Before."
+          }
+        ]
+      },
+      {
+        "type": "future.video",
+        "source": "opaque-video"
+      },
+      {
+        "type": "paragraph",
+        "text": [
+          {
+            "text": "After."
+          }
+        ]
+      }
+    ],
+    "fallbacks": [
+      "/1"
+    ],
+    "readableText": [
+      "Before.",
+      "After."
+    ]
+  },
+  {
+    "name": "unknown-fields-and-formatting",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "futureLayout": "wide",
+        "text": [
+          {
+            "text": "Still readable.",
+            "futureHighlight": true
+          }
+        ]
+      }
+    ],
+    "fallbacks": [],
+    "readableText": [
+      "Still readable."
+    ]
+  },
+  {
+    "name": "malformed-child-keeps-quote",
+    "blocks": [
+      {
+        "type": "quote",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": [
+              {
+                "text": "Before."
+              }
+            ]
+          },
+          {
+            "type": "heading",
+            "level": 9,
+            "text": []
+          },
+          {
+            "type": "paragraph",
+            "text": [
+              {
+                "text": "After."
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "fallbacks": [
+      "/0/blocks/1"
+    ],
+    "readableText": [
+      "Before.",
+      "After."
+    ]
+  },
+  {
+    "name": "malformed-container",
+    "blocks": [
+      {
+        "type": "quote",
+        "blocks": "not an array"
+      },
+      {
+        "type": "paragraph",
+        "text": [
+          {
+            "text": "After."
+          }
+        ]
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "readableText": [
+      "After."
+    ]
+  },
+  {
+    "name": "unknown-nested-blocks",
+    "blocks": [
+      {
+        "type": "list",
+        "ordered": false,
+        "items": [
+          [
+            {
+              "type": "paragraph",
+              "text": [
+                {
+                  "text": "List."
+                }
+              ]
+            },
+            {
+              "type": "future.video",
+              "source": "opaque-video"
+            }
+          ]
+        ]
+      },
+      {
+        "type": "checklist",
+        "items": [
+          {
+            "checked": true,
+            "blocks": [
+              {
+                "type": "future.video",
+                "source": "opaque-video"
+              },
+              {
+                "type": "paragraph",
+                "text": [
+                  {
+                    "text": "Checklist."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "quote",
+        "blocks": [
+          {
+            "type": "future.video",
+            "source": "opaque-video"
+          },
+          {
+            "type": "paragraph",
+            "text": [
+              {
+                "text": "Quote."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "callout",
+        "kind": "info",
+        "blocks": [
+          {
+            "type": "future.video",
+            "source": "opaque-video"
+          },
+          {
+            "type": "paragraph",
+            "text": [
+              {
+                "text": "Callout."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "cards",
+        "cards": [
+          {
+            "title": "Card title.",
+            "blocks": [
+              {
+                "type": "future.video",
+                "source": "opaque-video"
+              },
+              {
+                "type": "paragraph",
+                "text": [
+                  {
+                    "text": "Card body."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "tabs",
+        "tabs": [
+          {
+            "label": "Tab label.",
+            "blocks": [
+              {
+                "type": "future.video",
+                "source": "opaque-video"
+              },
+              {
+                "type": "paragraph",
+                "text": [
+                  {
+                    "text": "Tab body."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "fallbacks": [
+      "/0/items/0/1",
+      "/1/items/0/blocks/0",
+      "/2/blocks/0",
+      "/3/blocks/0",
+      "/4/cards/0/blocks/0",
+      "/5/tabs/0/blocks/0"
+    ],
+    "readableText": [
+      "List.",
+      "Checklist.",
+      "Quote.",
+      "Callout.",
+      "Card title.",
+      "Card body.",
+      "Tab label.",
+      "Tab body."
+    ]
+  },
+  {
+    "name": "host-controlled-link-targets",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "text": [
+          {
+            "text": "A relative page.",
+            "link": {
+              "url": "./guide.mdx"
+            }
+          },
+          {
+            "text": "An anchor.",
+            "link": {
+              "url": "#setup"
+            }
+          },
+          {
+            "text": "An app destination.",
+            "link": {
+              "url": "app:guide/intro"
+            }
+          }
+        ]
+      }
+    ],
+    "fallbacks": [],
+    "readableText": [
+      "A relative page.",
+      "An anchor.",
+      "An app destination."
+    ],
+    "links": [
+      {
+        "path": "/0/text/0/link",
+        "url": "./guide.mdx"
+      },
+      {
+        "path": "/0/text/1/link",
+        "url": "#setup"
+      },
+      {
+        "path": "/0/text/2/link",
+        "url": "app:guide/intro"
+      }
+    ]
+  }
+]

@@ -24,3 +24,24 @@ jobs:
         working-directory: src-tauri
       - run: cargo clippy --lib --tests -- -D warnings
         working-directory: src-tauri
+  flutter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+        working-directory: packages/inkdive_flutter
+      - run: flutter pub get
+        working-directory: packages/inkdive_flutter/example
+      - run: dart format --output=none --set-exit-if-changed lib test tool example/lib
+        working-directory: packages/inkdive_flutter
+      - run: flutter analyze
+        working-directory: packages/inkdive_flutter
+      - run: flutter test
+        working-directory: packages/inkdive_flutter
+      - run: flutter build web --release --no-web-resources-cdn
+        working-directory: packages/inkdive_flutter/example

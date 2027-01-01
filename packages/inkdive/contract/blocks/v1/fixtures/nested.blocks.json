@@ -1,0 +1,128 @@
+[
+  {
+    "type": "callout",
+    "kind": "success",
+    "title": "Ready",
+    "blocks": [
+      {
+        "type": "quote",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": [
+              {
+                "text": "Quoted "
+              },
+              {
+                "text": "text",
+                "bold": true
+              },
+              {
+                "text": "."
+              }
+            ]
+          },
+          {
+            "type": "image",
+            "alt": "A map",
+            "src": "./assets/detail.webp"
+          }
+        ]
+      },
+      {
+        "type": "list",
+        "ordered": false,
+        "items": [
+          [
+            {
+              "type": "paragraph",
+              "text": [
+                {
+                  "text": "Parent"
+                }
+              ]
+            },
+            {
+              "type": "checklist",
+              "items": [
+                {
+                  "checked": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "text": [
+                        {
+                          "text": "Complete"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "checked": false,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "text": [
+                        {
+                          "text": "Still to do"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "type": "tabs",
+    "tabs": [
+      {
+        "label": "Read",
+        "blocks": [
+          {
+            "type": "cards",
+            "cards": [
+              {
+                "title": "Next",
+                "link": {
+                  "url": "./next.mdx"
+                },
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "text": [
+                      {
+                        "text": "A "
+                      },
+                      {
+                        "text": "nested",
+                        "bold": true
+                      },
+                      {
+                        "text": " card."
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "Draw",
+        "blocks": [
+          {
+            "type": "diagram",
+            "src": "asset:process-preview"
+          }
+        ]
+      }
+    ]
+  }
+]

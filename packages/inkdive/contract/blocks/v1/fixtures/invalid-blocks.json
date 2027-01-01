@@ -1,0 +1,371 @@
+[
+  {
+    "name": "missing-type",
+    "blocks": [
+      {
+        "text": []
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "invalid-heading-level",
+    "blocks": [
+      {
+        "type": "heading",
+        "level": 7,
+        "text": []
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "text-is-not-runs",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "text": "plain text"
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "false-formatting-flag",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "text": [
+          {
+            "text": "x",
+            "bold": false
+          }
+        ]
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "missing-list-order",
+    "blocks": [
+      {
+        "type": "list",
+        "items": []
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "list-items-are-not-arrays",
+    "blocks": [
+      {
+        "type": "list",
+        "ordered": false,
+        "items": [
+          {
+            "type": "paragraph",
+            "text": [
+              {
+                "text": "x"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "invalid-check-state",
+    "blocks": [
+      {
+        "type": "checklist",
+        "items": [
+          {
+            "checked": "yes",
+            "blocks": []
+          }
+        ]
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "table-cell-is-not-text",
+    "blocks": [
+      {
+        "type": "table",
+        "align": [
+          null
+        ],
+        "header": [
+          "x"
+        ],
+        "rows": []
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "unknown-alignment",
+    "blocks": [
+      {
+        "type": "table",
+        "align": [
+          "justify"
+        ],
+        "header": [
+          []
+        ],
+        "rows": []
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "code-is-not-string",
+    "blocks": [
+      {
+        "type": "code",
+        "text": 10
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "null-optional-field",
+    "blocks": [
+      {
+        "type": "code",
+        "text": "x",
+        "language": null
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "quote-without-children",
+    "blocks": [
+      {
+        "type": "quote"
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "image-without-description",
+    "blocks": [
+      {
+        "type": "image",
+        "src": "picture"
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "diagram-without-source",
+    "blocks": [
+      {
+        "type": "diagram"
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "unknown-callout-kind",
+    "blocks": [
+      {
+        "type": "callout",
+        "kind": "danger",
+        "blocks": []
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "card-without-body",
+    "blocks": [
+      {
+        "type": "cards",
+        "cards": [
+          {
+            "title": "Card"
+          }
+        ]
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "tab-without-label",
+    "blocks": [
+      {
+        "type": "tabs",
+        "tabs": [
+          {
+            "blocks": []
+          }
+        ]
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "fractional-list-start",
+    "blocks": [
+      {
+        "type": "list",
+        "ordered": true,
+        "start": 1.5,
+        "items": []
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "integer-start"
+  },
+  {
+    "name": "empty-image-source",
+    "blocks": [
+      {
+        "type": "diagram",
+        "src": ""
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "nonempty-source"
+  },
+  {
+    "name": "ragged-table",
+    "blocks": [
+      {
+        "type": "table",
+        "align": [
+          null,
+          null
+        ],
+        "header": [
+          [],
+          []
+        ],
+        "rows": [
+          [
+            []
+          ]
+        ]
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "rectangular-table"
+  },
+  {
+    "name": "zero-column-table",
+    "blocks": [
+      {
+        "type": "table",
+        "align": [],
+        "header": [],
+        "rows": []
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "rectangular-table"
+  },
+  {
+    "name": "link-without-url",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "text": [
+          {
+            "text": "Open",
+            "link": {
+              "recordId": "intro"
+            }
+          }
+        ]
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  },
+  {
+    "name": "nonstring-link-target",
+    "blocks": [
+      {
+        "type": "paragraph",
+        "text": [
+          {
+            "text": "Open",
+            "link": {
+              "url": 7
+            }
+          }
+        ]
+      }
+    ],
+    "fallbacks": [
+      "/0"
+    ],
+    "check": "types"
+  }
+]

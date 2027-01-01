@@ -1,0 +1,19 @@
+[
+  {
+    "type": "heading",
+    "level": 1,
+    "text": [
+      {
+        "text": "The body"
+      }
+    ]
+  },
+  {
+    "type": "paragraph",
+    "text": [
+      {
+        "text": "Metadata stays outside the body."
+      }
+    ]
+  }
+]

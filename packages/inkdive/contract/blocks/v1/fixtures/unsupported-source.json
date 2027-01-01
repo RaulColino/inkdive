@@ -1,0 +1,50 @@
+[
+  {
+    "name": "import",
+    "source": "import Demo from \"./Demo\";\n",
+    "preservedTypes": [
+      "mdxjsEsm"
+    ]
+  },
+  {
+    "name": "expression",
+    "source": "{1 + 1}\n",
+    "preservedTypes": [
+      "mdxFlowExpression"
+    ]
+  },
+  {
+    "name": "unknown-component",
+    "source": "<Video src=\"movie.mp4\" />\n",
+    "preservedTypes": [
+      "mdxJsxFlowElement"
+    ]
+  },
+  {
+    "name": "footnote",
+    "source": "Text.[^1]\n\n[^1]: The note.\n",
+    "preservedTypes": [
+      "inlineSource",
+      "verbatim"
+    ]
+  },
+  {
+    "name": "html",
+    "source": "<div>HTML</div>\n",
+    "preservedTypes": [
+      "inlineSource"
+    ]
+  },
+  {
+    "name": "inline-expression",
+    "source": "The result is {2 * 3}.\n",
+    "preservedTypes": [
+      "inlineSource"
+    ]
+  },
+  {
+    "name": "syntax-error",
+    "source": "<Callout>unterminated",
+    "syntaxError": true
+  }
+]

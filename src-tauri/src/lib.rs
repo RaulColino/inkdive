@@ -523,6 +523,8 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 pub fn run() {
     tauri::Builder::default().manage(AppState::default())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .register_uri_scheme_protocol("drawio", |context, request| {
             let folder = context.app_handle().path().resource_dir().map(|folder| folder.join("drawio")).unwrap_or_default();
             drawio_file(&folder, request.uri().path())

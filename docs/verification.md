@@ -20,6 +20,7 @@ The [2026-12-31 verification report](verification-report.md) records the current
 - descriptions of images and diagrams: typing that reaches the page at once, the caret in the middle of a text, Enter, undo and redo, words that are being composed, pasted line breaks, quotes in a diagram's description, pages that cannot be edited, and characters that are special in Markdown, which come back unchanged from every place an image can stand
 - the editor's texts: none is left outside the labels, Spanish has every one, and the language can change while a page is open, also for an image that is uploading
 - error boundaries and resilience: crash recovery in both `InkdiveEditor` and the desktop app shell, safe `localStorage` fallback on corrupted data, `beforeunload` warning while image uploads are pending, safe URL scheme checks in the link/image popover, and `DrawingError('drawioUnreadable')` on malformed draw.io base64
+- desktop auto-updater: automatic silent launch checks, manual checks and progress state, save-conflict guards before download and restart, fallback to `ready` when conflicts occur mid-download, and `latest.json` manifest generation for `darwin-aarch64` and `darwin-x86_64`
 - the website component: server rendering, controlled use, saving, errors, custom components, and forms
 - the dev server plugin on a real server: conflicts, paths outside the content folder, links, requests from other sites, oversized text/image limits, and directory-as-image handling
 

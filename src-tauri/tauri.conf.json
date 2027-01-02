@@ -68,5 +68,13 @@
         }
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDMwN0MxRDc3NjdCRjJGMzkKUldRNUw3OW5keDE4TUNOQkF6aGxuUjlCcytuWkJyb3F0ODB4U3FPcXBVdUhwUWlrZHQzTEVsOHIK",
+      "endpoints": [
+        "https://github.com/RaulColino/inkdive/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

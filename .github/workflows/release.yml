@@ -33,6 +33,11 @@ jobs:
             test "v$(node -p "require('./$file').version")" = "$RELEASE_TAG"
           done
           grep -q "^version = \"${RELEASE_TAG#v}\"" src-tauri/Cargo.toml
+      - name: Check that the updater signing key is configured
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
         working-directory: src-tauri
       - run: npm ci
@@ -66,9 +71,12 @@ jobs:
             echo "APPLE_TEAM_ID=$TEAM_ID"
           } >> "$GITHUB_ENV"
 
-      - name: Build the DMG
-        run: npm run tauri -- build --target universal-apple-darwin --bundles dmg -- --locked
-      - name: Check the DMG
+      - name: Build the DMG and updater bundle
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm run tauri -- build --target universal-apple-darwin --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":true}}' -- --locked
+      - name: Check the DMG and updater artifacts
         run: |
           cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg Inkdive.dmg
           hdiutil attach Inkdive.dmg -nobrowse -readonly -mountpoint /tmp/inkdive
@@ -80,7 +88,21 @@ jobs:
           grep -q '^## tauri@' /tmp/inkdive/Inkdive.app/Contents/Resources/THIRD_PARTY_NOTICES.md
           hdiutil detach /tmp/inkdive
           shasum -a 256 Inkdive.dmg | tee Inkdive.dmg.sha256
+
+          cp src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz Inkdive.app.tar.gz
+          cp src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig Inkdive.app.tar.gz.sig
+          test -s Inkdive.app.tar.gz
+          test -s Inkdive.app.tar.gz.sig
+          node scripts/updater-manifest.mjs \
+            --version "${RELEASE_TAG#v}" \
+            --tag "$RELEASE_TAG" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --asset Inkdive.app.tar.gz \
+            --sig Inkdive.app.tar.gz.sig \
+            --notes-file .github/release-notes.md \
+            --out latest.json
+          node -e "const m = JSON.parse(require('fs').readFileSync('latest.json', 'utf8')); for (const k of ['darwin-aarch64', 'darwin-x86_64']) { if (!m.platforms?.[k]?.signature || !m.platforms?.[k]?.url) process.exit(1); }"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$RELEASE_TAG" Inkdive.dmg Inkdive.dmg.sha256 --verify-tag --title "Inkdive ${RELEASE_TAG#v}" --notes-file .github/release-notes.md
+        run: gh release create "$RELEASE_TAG" Inkdive.dmg Inkdive.dmg.sha256 Inkdive.app.tar.gz Inkdive.app.tar.gz.sig latest.json --verify-tag --title "Inkdive ${RELEASE_TAG#v}" --notes-file .github/release-notes.md

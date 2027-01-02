@@ -25,6 +25,8 @@
     "@babel/parser": "8.1.9",
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-dialog": "2.9.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "inkdive": "0.2.0",
     "lucide-react": "1.96.0",
     "pdfmake": "0.3.16",

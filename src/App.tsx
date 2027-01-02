@@ -23,6 +23,7 @@ import { titleFromSource } from './lib/title';
 import { useDocuments } from './lib/use-documents';
 import { useDialogFocus } from './lib/use-dialog-focus';
 import { useFileDialog } from './lib/use-file-dialog';
+import { useUpdater } from './lib/use-updater';
 import type { HandleVisibility } from 'inkdive/app';
 import type { DocumentTab, Entry, Workspace } from './types';
 
@@ -123,6 +124,8 @@ export default function App() {
     if (compact && sidebar) closeSidebar();
   };
   const files = useFileDialog({ root, busy, entries, documents, openFile, refresh, notify });
+  const updater = useUpdater({ saveAll: documents.saveAll, notify });
+  const hasUpdate = updater.state.status === 'available' || updater.state.status === 'ready';
   const startCreate = (directory = false, folder = '') => { setContext(null); dismissMobileSidebar(); files.startCreate(directory, folder); };
   const startMove = (path: string, folder?: string) => { setContext(null); dismissMobileSidebar(); files.startMove(path, folder); };
   const openSearch = () => { dismissMobileSidebar(); setSearch(true); };
@@ -262,7 +265,9 @@ export default function App() {
     <footer className="sidebar-footer">
       <div className="workspace-avatar"><BookOpen size={16}/></div>
       <div><strong>{workspace?.name || 'Your workspace'}</strong></div>
-      <IconButton label="Editor settings" onClick={openSettings}><Settings2 size={16}/></IconButton>
+      <IconButton label="Editor settings" onClick={openSettings}>
+        <span className="settings-icon-wrap"><Settings2 size={16}/>{hasUpdate && <span className="update-badge" aria-hidden="true"/>}</span>
+      </IconButton>
       <IconButton label="Workspace options" onClick={() => setContext({ entry: { path: '', name: 'Workspace', directory: true }, x: 16, y: window.innerHeight - 214 })}><MoreHorizontal size={17}/></IconButton>
     </footer>
     {compact && sidebar && context && contextMenu(context)}
@@ -319,6 +324,13 @@ export default function App() {
     </> : <>
       <button onClick={() => void chooseFolder()}><FolderOpen size={15}/>Open another folder</button>
       <button onClick={openSettings}><Settings2 size={15}/>Editor settings</button>
+      {updater.supported && (
+        updater.state.status === 'available'
+          ? <button onClick={() => { closeMenus(); void updater.installUpdate(); }}><Download size={15}/>Update to {updater.state.version}</button>
+          : updater.state.status === 'ready'
+            ? <button onClick={() => { closeMenus(); void updater.restartToUpdate(); }}><RotateCcw size={15}/>Restart to update</button>
+            : <button onClick={() => { openSettings(); void updater.checkForUpdates({ silent: false }); }}><Download size={15}/>Check for updates</button>
+      )}
       {files.lastDeleted?.root === root.current && <button onClick={() => { setContext(null); void files.restore(files.lastDeleted!.id); }}><RotateCcw size={15}/>Restore last deletion</button>}
     </>}
   </div>; }
@@ -353,7 +365,7 @@ export default function App() {
     {context && !(compact && sidebar) && contextMenu(context)}
     {search && <SearchDialog files={all} onOpen={path => void openFile(path)} onClose={() => setSearch(false)}/>}
     {files.action && <FileDialog action={files.action} working={files.working} workspace={workspace?.name} onChange={files.change} onSubmit={files.submit} onClose={files.close}/>}
-    {settingsOpen && <EditorSettings settings={handleVisibility} onToggle={key => setHandleVisibility(previous => toggleHandleVisibility(previous, key))} onClose={closeSettings}/>}
+    {settingsOpen && <EditorSettings settings={handleVisibility} updater={updater} onToggle={key => setHandleVisibility(previous => toggleHandleVisibility(previous, key))} onClose={closeSettings}/>}
     {closeWarning && <div className="modal-backdrop">
       <div ref={closeDialog} className="file-dialog" role="dialog" aria-modal="true" aria-label="Unsaved edits">
         <h2>Some edits still need your attention.</h2>

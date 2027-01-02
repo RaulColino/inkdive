@@ -34,6 +34,9 @@ vi.mock('@tauri-apps/api/core', () => ({
 vi.mock('@tauri-apps/api/event', () => ({ listen: async (_: string, callback: () => void) => { disk.changed = callback; return () => {}; } }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: async () => null }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: async () => () => {}, setTitle: async () => {}, destroy: async () => {} }) }));
+vi.mock('@tauri-apps/api/app', () => ({ getVersion: async () => '0.2.0' }));
+vi.mock('@tauri-apps/plugin-updater', () => ({ check: vi.fn(async () => null) }));
+vi.mock('@tauri-apps/plugin-process', () => ({ relaunch: vi.fn(async () => {}) }));
 import App from './App';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { bridge } from './lib/bridge';
@@ -341,9 +344,23 @@ it('says when the last project is unavailable, remembers it, and can retry', asy
   expect(host.querySelector('.sidebar-footer')?.textContent).toContain('docs');
 });
 
-it('may move its window, which the title bar needs',async()=>{
+it('may move its window, check updates, and restart after updating',async()=>{
   const {permissions}=JSON.parse(await readFile('src-tauri/capabilities/default.json','utf8'));
   expect(permissions).toContain('core:window:allow-start-dragging');
+  expect(permissions).toContain('updater:default');
+  expect(permissions).toContain('process:allow-restart');
+});
+
+it('shows update controls in Editor settings and workspace options', async () => {
+  await launch();
+  await click(host.querySelector('[aria-label="Workspace options"]'));
+  expect(button(host.querySelector('.context-menu')!, 'Check for updates')).toBeTruthy();
+  await click(button(host.querySelector('.context-menu')!, 'Check for updates'));
+  await wait(20);
+  const dialog = host.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain('Updates · Inkdive 0.2.0');
+  expect(dialog.textContent).toContain('Inkdive is up to date.');
+  expect(button(dialog, 'Check again')).toBeTruthy();
 });
 
 it('catches app crashes in AppErrorBoundary and recovers', async () => {

@@ -1,11 +1,10 @@
 A visual editor for Fumadocs MDX files, for Mac. One download works on Apple Silicon and Intel, on macOS 12 or later.
 
-## What's new in 0.2.0
+## What's new in 0.2.1
 
-- **Image and diagram descriptions.** Edit alt text directly in a field below each image and diagram, with automatic curly-quote handling for draw.io `alt` attributes and a warning when an image has no description.
-- **Smoother desktop file operations.** File reads, workspace scans, image loading, moves, and recovery now run off the main thread, with stricter case-insensitive folder self-move protection and monotonic trash entry IDs.
-- **Case-insensitive extensions and safer link repair.** Uppercase `.MD`/`.MDX` pages and image assets work consistently across the desktop app and Vite plugin, and move planning uses proper Markdown destination scanning (supporting nested brackets, inline code spans, angle-bracketed URLs, and escaped parentheses).
-- **Lighter block handles and faster serialization.** Replaced TipTap's hover drag handle with a custom pointer-based handle (removing unused Yjs/collaboration dependencies), skipped unnecessary escape checks on code/diagram/source blocks, and reduced per-transaction editor churn.
+- **Signed in-app auto-updates.** Inkdive now checks GitHub Releases automatically on launch (and on demand via **Editor settings → Updates** or the workspace menu), verifies updates with an Ed25519 signature, saves open files and guards against unresolved conflicts before restarting.
+- **Crash recovery & safer storage.** Added React error boundaries in the desktop app and embedded editor, upload-aware unsaved warnings, safer link/image URL validation, and resilient `localStorage` fallbacks.
+- **Desktop resource limits & macOS compatibility.** Added workspace tree depth/entry limits, symmetric 5 MB text file limits, 100 MB workspace text scan bounds, and fixed macOS `dyld` `__LINKEDIT` alignment on release builds.
 
 ## Install
 

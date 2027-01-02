@@ -114,6 +114,21 @@ describe('useUpdater', () => {
     expect(latest.state).toEqual({ status: 'error', message: '404 Not Found' });
   });
 
+  it('translates missing release JSON errors into a friendlier message', async () => {
+    const client: UpdaterClient = {
+      supported: true,
+      currentVersion: async () => '0.2.0',
+      check: vi.fn(async () => { throw new Error('Could not fetch a valid release JSON from the remote'); }),
+      relaunch: vi.fn(async () => {}),
+    };
+    await mountUpdater(client, async () => true, vi.fn(), -1);
+    await act(async () => { await latest.checkForUpdates({ silent: false }); });
+    expect(latest.state).toEqual({
+      status: 'error',
+      message: 'Could not reach the update manifest. Check your connection and try again.',
+    });
+  });
+
   it('reports up-to-date on manual check', async () => {
     const client: UpdaterClient = {
       supported: true,

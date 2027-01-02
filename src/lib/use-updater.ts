@@ -130,7 +130,11 @@ export function useUpdater({
         setState(prev => prev.status === 'checking' ? { status: 'idle' } : prev);
         return;
       }
-      setState({ status: 'error', message: message(error) });
+      const raw = message(error);
+      const friendly = /could not fetch a valid release json/i.test(raw)
+        ? 'Could not reach the update manifest. Check your connection and try again.'
+        : raw;
+      setState({ status: 'error', message: friendly });
     }
   }, [installUpdate]);
 
